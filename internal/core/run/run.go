@@ -1,0 +1,91 @@
+package run
+
+import (
+	"encoding/json"
+	"time"
+
+	"numen/internal/core/tool"
+)
+
+// ID identifies a single run.
+type ID string
+
+// SessionID and UserID form the run context required by the spec.
+type SessionID string
+
+type UserID string
+
+// Status describes the run lifecycle.
+type Status string
+
+const (
+	StatusPending   Status = "pending"
+	StatusRunning   Status = "running"
+	StatusSucceeded Status = "succeeded"
+	StatusFailed    Status = "failed"
+	StatusCancelled Status = "cancelled"
+	StatusTimedOut  Status = "timed_out"
+)
+
+// Duration marshals as a Go duration string in JSON contracts.
+type Duration time.Duration
+
+func (d Duration) String() string { return time.Duration(d).String() }
+
+func (d Duration) Std() time.Duration { return time.Duration(d) }
+
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(d.String())
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// Result is the structured run outcome.
+type Result struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message,omitempty"`
+}
+
+// Run is the root entity for agent execution.
+type Run struct {
+	RunID       ID          `json:"runId"`
+	SessionID   SessionID   `json:"sessionId"`
+	UserID      UserID      `json:"userId"`
+	Status      Status      `json:"status"`
+	Timeout     Duration    `json:"timeout"`
+	ToolTimeout Duration    `json:"toolTimeout"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	StartedAt   time.Time   `json:"startedAt,omitempty"`
+	EndedAt     time.Time   `json:"endedAt,omitempty"`
+	Result      Result      `json:"result,omitempty"`
+	TraceID     string      `json:"traceId,omitempty"`
+	ToolCalls   []tool.Call `json:"toolCalls,omitempty"`
+}
+
+// IsTerminal reports whether the status can no longer transition.
+func (s Status) IsTerminal() bool {
+	switch s {
+	case StatusSucceeded, StatusFailed, StatusCancelled, StatusTimedOut:
+		return true
+	}
+	return false
+}
+
+// RunStore persists runs. Adapters in internal/adapter/store implement it.
+type RunStore interface {
+	Create(Run) error
+	Get(ID) (Run, error)
+	List() ([]Run, error)
+	Update(Run) error
+}

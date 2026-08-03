@@ -1,0 +1,214 @@
+package run
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"numen/internal/core/approval"
+	"numen/internal/core/tool"
+)
+
+// Trace is the observable record for runs, tools, permissions, and approvals.
+type Trace struct {
+	TraceID   string         `json:"traceId"`
+	RunID     string         `json:"runId"`
+	SessionID string         `json:"sessionId"`
+	UserID    string         `json:"userId"`
+	Kind      string         `json:"kind"`
+	Action    string         `json:"action"`
+	Detail    map[string]any `json:"detail,omitempty"`
+	Timestamp time.Time      `json:"timestamp"`
+}
+
+// TraceStore persists and queries traces.
+type TraceStore interface {
+	Append(Trace) error
+	ListByRun(runID string) ([]Trace, error)
+	Get(traceID string) (Trace, error)
+}
+
+// Service orchestrates run lifecycle and tool dispatch.
+type Service struct {
+	Runs       RunStore
+	Traces     TraceStore
+	Approvals  approval.Store
+	Dispatcher tool.Dispatcher
+	Now        func() time.Time
+
+	mu       sync.Mutex
+	cancels  map[ID]context.CancelFunc
+	requests map[ID]bool
+}
+
+func NewService(runs RunStore, traces TraceStore, approvals approval.Store, d tool.Dispatcher) *Service {
+	return &Service{
+		Runs:       runs,
+		Traces:     traces,
+		Approvals:  approvals,
+		Dispatcher: d,
+		Now:        time.Now,
+		cancels:    map[ID]context.CancelFunc{},
+		requests:   map[ID]bool{},
+	}
+}
+
+// Start creates a run with full context and executes it asynchronously.
+func (s *Service) Start(ctx context.Context, session SessionID, user UserID, runTimeout, toolTimeout time.Duration, calls []tool.Call) (Run, error) {
+	if session == "" || user == "" {
+		return Run{}, fmt.Errorf("sessionId and userId required")
+	}
+	rt, tt := NormalizeTimeouts(runTimeout, toolTimeout)
+	id := NewRunID()
+	r := Run{
+		RunID:       id,
+		SessionID:   session,
+		UserID:      user,
+		Status:      StatusPending,
+		Timeout:     Duration(rt),
+		ToolTimeout: Duration(tt),
+		CreatedAt:   s.Now(),
+		TraceID:     NewTraceID(),
+		ToolCalls:   calls,
+	}
+	for i := range r.ToolCalls {
+		r.ToolCalls[i].CallID = newID("call")
+		r.ToolCalls[i].RunID = string(id)
+		if r.ToolCalls[i].RiskLevel != "" {
+			r.ToolCalls[i].RiskLevel = tool.NormalizeRisk(r.ToolCalls[i].RiskLevel)
+		}
+		r.ToolCalls[i].Status = tool.CallQueued
+	}
+	if err := s.Runs.Create(r); err != nil {
+		return Run{}, err
+	}
+	s.trace(r, "lifecycle", "run_started", nil)
+	go s.execute(context.WithoutCancel(ctx), r, rt, tt)
+	return r, nil
+}
+
+func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration) {
+	runCtx, cancel := context.WithTimeout(ctx, rt)
+	s.mu.Lock()
+	s.cancels[r.RunID] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.cancels, r.RunID)
+		s.mu.Unlock()
+		cancel()
+	}()
+
+	s.mu.Lock()
+	cancelled := s.requests[r.RunID]
+	s.mu.Unlock()
+
+	r.Status = StatusRunning
+	r.StartedAt = s.Now()
+	_ = s.Runs.Update(r)
+	s.trace(r, "lifecycle", "run_running", nil)
+
+	go func() {
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				cur, err := s.Runs.Get(r.RunID)
+				if err == nil && cur.Status == StatusCancelled {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	resp := s.Dispatcher.Dispatch(runCtx, tool.Request{
+		RunID:       string(r.RunID),
+		SessionID:   string(r.SessionID),
+		UserID:      string(r.UserID),
+		ToolTimeout: tt,
+		Calls:       r.ToolCalls,
+	})
+	r.ToolCalls = resp.Calls
+	r.EndedAt = s.Now()
+
+	switch {
+	case cancelled || runCtx.Err() == context.Canceled:
+		r.Status = StatusCancelled
+		r.Result = Result{Kind: "cancelled", Message: "run cancelled by user"}
+	case runCtx.Err() == context.DeadlineExceeded:
+		r.Status = StatusTimedOut
+		r.Result = Result{Kind: "timed_out", Message: "run exceeded timeout " + rt.String()}
+	case anyCallError(resp.Calls):
+		r.Status = StatusFailed
+		r.Result = Result{Kind: "failed", Message: "one or more tool calls failed"}
+	default:
+		r.Status = StatusSucceeded
+		r.Result = Result{Kind: "succeeded", Message: "run completed"}
+	}
+	_ = s.Runs.Update(r)
+	s.trace(r, "lifecycle", "run_finished", map[string]any{"status": string(r.Status)})
+}
+
+// Cancel stops a running run; terminal runs return unchanged (idempotent).
+func (s *Service) Cancel(id ID) (Run, error) {
+	r, err := s.Runs.Get(id)
+	if err != nil {
+		return Run{}, err
+	}
+	if r.Status.IsTerminal() {
+		return r, nil
+	}
+	s.mu.Lock()
+	s.requests[id] = true
+	cancel := s.cancels[id]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	r.Status = StatusCancelled
+	r.Result = Result{Kind: "cancelled", Message: "run cancelled by user"}
+	r.EndedAt = s.Now()
+	_ = s.Runs.Update(r)
+	s.trace(r, "lifecycle", "run_cancelled", nil)
+	return r, nil
+}
+
+// Status returns the current run state.
+func (s *Service) Status(id ID) (Run, error) {
+	return s.Runs.Get(id)
+}
+
+// List returns all known runs.
+func (s *Service) List() ([]Run, error) {
+	return s.Runs.List()
+}
+
+func (s *Service) trace(r Run, kind, action string, detail map[string]any) {
+	if s.Traces == nil {
+		return
+	}
+	_ = s.Traces.Append(Trace{
+		TraceID:   NewTraceID(),
+		RunID:     string(r.RunID),
+		SessionID: string(r.SessionID),
+		UserID:    string(r.UserID),
+		Kind:      kind,
+		Action:    action,
+		Detail:    detail,
+		Timestamp: s.Now(),
+	})
+}
+
+func anyCallError(calls []tool.Call) bool {
+	for _, c := range calls {
+		if c.Result.Kind == "error" {
+			return true
+		}
+	}
+	return false
+}

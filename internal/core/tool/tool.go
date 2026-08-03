@@ -1,0 +1,89 @@
+package tool
+
+import (
+	"context"
+	"time"
+)
+
+// ErrorKind is the stable error taxonomy shared by CLI and HTTP.
+type ErrorKind string
+
+const (
+	KindInvalid   ErrorKind = "invalid"
+	KindDenied    ErrorKind = "denied"
+	KindTimeout   ErrorKind = "timeout"
+	KindCrash     ErrorKind = "crash"
+	KindToolError ErrorKind = "tool_error"
+	KindNotFound  ErrorKind = "not_found"
+	KindConflict  ErrorKind = "conflict"
+)
+
+// Result is the structured outcome of a tool call.
+type Result struct {
+	Kind      string    `json:"kind"`
+	ErrorKind ErrorKind `json:"errorKind,omitempty"`
+	Code      string    `json:"code,omitempty"`
+	Message   string    `json:"message,omitempty"`
+	TraceID   string    `json:"traceId,omitempty"`
+	Data      any       `json:"data,omitempty"`
+}
+
+func Success(data any) Result {
+	return Result{Kind: "success", Data: data}
+}
+
+func Error(kind ErrorKind, code, message string) Result {
+	return Result{Kind: "error", ErrorKind: kind, Code: code, Message: message}
+}
+
+// Status is the per-call lifecycle.
+type Status string
+
+const (
+	CallQueued    Status = "queued"
+	CallRunning   Status = "running"
+	CallSucceeded Status = "succeeded"
+	CallFailed    Status = "failed"
+	CallTimedOut  Status = "timed_out"
+	CallCancelled Status = "cancelled"
+)
+
+// Call is an independent failable unit.
+type Call struct {
+	CallID    string         `json:"callId"`
+	RunID     string         `json:"runId"`
+	ToolName  string         `json:"name"`
+	RiskLevel RiskLevel      `json:"riskLevel,omitempty"`
+	Status    Status         `json:"status"`
+	Input     map[string]any `json:"input"`
+	StartedAt time.Time      `json:"startedAt,omitempty"`
+	EndedAt   time.Time      `json:"endedAt,omitempty"`
+	Result    Result         `json:"result"`
+	TraceID   string         `json:"traceId,omitempty"`
+}
+
+// Tool is a registered executable capability.
+type Tool interface {
+	Name() string
+	Risk() RiskLevel
+	Run(ctx context.Context, input map[string]any) Result
+}
+
+// Request carries one run's tool calls into the dispatcher.
+type Request struct {
+	RunID       string
+	SessionID   string
+	UserID      string
+	ToolTimeout time.Duration
+	Calls       []Call
+}
+
+// Response carries the completed calls with structured results.
+type Response struct {
+	Calls []Call
+}
+
+// Dispatcher runs calls as independent failable units.
+type Dispatcher interface {
+	Dispatch(ctx context.Context, req Request) Response
+}
