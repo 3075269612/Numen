@@ -32,6 +32,16 @@ func main() {
 		err = toolsCmd(os.Args[2:])
 	case "artifact":
 		err = artifactCmd(os.Args[2:])
+	case "sessions":
+		err = sessionsCmd(os.Args[2:])
+	case "context":
+		err = contextCmd(os.Args[2:])
+	case "memory":
+		err = memoryCmd(os.Args[2:])
+	case "skills":
+		err = skillsCmd(os.Args[2:])
+	case "reviews":
+		err = reviewsCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	default:
@@ -45,7 +55,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|tools|artifact|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|tools|artifact|sessions|context|memory|skills|reviews|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -80,6 +90,7 @@ func runStart(args []string) error {
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
+	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -111,11 +122,12 @@ func runStart(args []string) error {
 	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(*baseDir))
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
+	cfg.ReviewEnabled = *reviewEnabled
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	runID := app.StartWithTools(context.Background(), *session, *user, rt, tt, enabled, calls)
 	if runID != "" && !*async {
 		wait := 65 * time.Second
@@ -146,7 +158,7 @@ func runStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.Status(id)
 	return nil
 }
@@ -170,7 +182,7 @@ func runCancel(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.Cancel(id)
 	return nil
 }
@@ -194,7 +206,7 @@ func runTraces(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.RunTraces(id)
 	return nil
 }
@@ -216,7 +228,7 @@ func approvalCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	switch args[0] {
 	case "list":
 		app.ApprovalList(*status)
@@ -260,7 +272,7 @@ func traceCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.TraceGet(id)
 	return nil
 }
@@ -296,7 +308,7 @@ func toolsList(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.ToolsList(*user, *session, *run, nil)
 	return nil
 }
@@ -316,7 +328,7 @@ func toolsExecutions(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.ToolsExecutions(*runID, *session, *toolName, *callID)
 	return nil
 }
@@ -343,7 +355,7 @@ func artifactCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app := cliApp(a)
 	app.ArtifactGet(id)
 	return nil
 }
@@ -356,6 +368,7 @@ func serveCmd(args []string) error {
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
+	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -374,22 +387,274 @@ func serveCmd(args []string) error {
 	cfg := defaultAppConfig(*storeMode, *dataDir, policy)
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
+	cfg.ReviewEnabled = *reviewEnabled
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
 	srv := httpapi.New(*addr, &httpapi.App{
-		Runs:       a.svc,
-		Traces:     a.stores.Traces,
-		Approvals:  a.stores.Approvals,
-		Executions: a.executions,
-		Artifacts:  a.artifacts,
-		Registry:   a.registry,
-		Enablement: a.enablement,
-		Mode:       a.stores.Mode,
+		Runs:          a.svc,
+		Traces:        a.stores.Traces,
+		Approvals:     a.stores.Approvals,
+		Executions:    a.executions,
+		Artifacts:     a.artifacts,
+		Registry:      a.registry,
+		Enablement:    a.enablement,
+		Mode:          a.stores.Mode,
+		Sessions:      a.sessions,
+		Checkpoints:   a.checkpoints,
+		Memories:      a.memories,
+		MemoryWriter:  a.memoryWriter,
+		Skills:        a.skillsStore,
+		Reviews:       a.reviews,
+		PromptBuilder: a.promptBuilder,
+		Compressor:    a.compressor,
+		ModelClient:   a.modelClient,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()
+}
+
+func sessionsCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("sessions subcommand required: show|messages")
+	}
+	switch args[0] {
+	case "show":
+		fs := flag.NewFlagSet("sessions show", flag.ContinueOnError)
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		flags, pos := splitArgs(args[1:])
+		if err := fs.Parse(flags); err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return fmt.Errorf("sessionId required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).SessionShow(pos[0])
+		return nil
+	case "messages":
+		fs := flag.NewFlagSet("sessions messages", flag.ContinueOnError)
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		limit := fs.Int("limit", 0, "message limit")
+		flags, pos := splitArgs(args[1:])
+		if err := fs.Parse(flags); err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return fmt.Errorf("sessionId required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).SessionMessages(pos[0], *limit)
+		return nil
+	default:
+		return fmt.Errorf("unknown sessions subcommand %q", args[0])
+	}
+}
+
+func contextCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("context subcommand required: build|compress|checkpoints|checkpoint")
+	}
+	switch args[0] {
+	case "build":
+		fs := flag.NewFlagSet("context build", flag.ContinueOnError)
+		session := fs.String("session", "", "session id")
+		instructions := fs.String("instructions", "", "temporary instructions")
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *session == "" {
+			return fmt.Errorf("--session required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).ContextBuild(*session, *instructions)
+		return nil
+	case "compress":
+		fs := flag.NewFlagSet("context compress", flag.ContinueOnError)
+		session := fs.String("session", "", "session id")
+		tokens := fs.Int("input-tokens", 100000, "input token usage")
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *session == "" {
+			return fmt.Errorf("--session required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).ContextCompress(*session, *tokens)
+		return nil
+	case "checkpoints":
+		fs := flag.NewFlagSet("context checkpoints", flag.ContinueOnError)
+		session := fs.String("session", "", "session id")
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *session == "" {
+			return fmt.Errorf("--session required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).ContextCheckpoints(*session)
+		return nil
+	case "checkpoint":
+		fs := flag.NewFlagSet("context checkpoint", flag.ContinueOnError)
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		flags, pos := splitArgs(args[1:])
+		if err := fs.Parse(flags); err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return fmt.Errorf("checkpointId required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).ContextCheckpointGet(pos[0])
+		return nil
+	default:
+		return fmt.Errorf("unknown context subcommand %q", args[0])
+	}
+}
+
+func memoryCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("memory subcommand required: write|read|archive|search")
+	}
+	fs := flag.NewFlagSet("memory", flag.ContinueOnError)
+	user := fs.String("user", "", "user id")
+	role := fs.String("role", "default", "role id")
+	category := fs.String("category", "", "memory category")
+	content := fs.String("content", "", "memory content")
+	query := fs.String("query", "", "search query")
+	limit := fs.Int("limit", 0, "search limit")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, pos := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := cliApp(a)
+	switch args[0] {
+	case "write":
+		if *user == "" || *category == "" || *content == "" {
+			return fmt.Errorf("--user, --category, and --content required")
+		}
+		app.MemoryWrite(*user, *role, *category, *content)
+	case "read":
+		if *user == "" || len(pos) == 0 {
+			return fmt.Errorf("--user and memoryId required")
+		}
+		app.MemoryRead(*user, *role, *category, pos[0])
+	case "archive":
+		if *user == "" || len(pos) == 0 {
+			return fmt.Errorf("--user and memoryId required")
+		}
+		app.MemoryArchive(*user, pos[0])
+	case "search":
+		if *user == "" || *role == "" {
+			return fmt.Errorf("--user and --role required")
+		}
+		app.MemorySearch(*user, *role, *query, *category, *limit)
+	default:
+		return fmt.Errorf("unknown memory subcommand %q", args[0])
+	}
+	return nil
+}
+
+func skillsCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("skills subcommand required: index|view|enable")
+	}
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, pos := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := cliApp(a)
+	switch args[0] {
+	case "index":
+		app.SkillsIndex()
+	case "view":
+		if len(pos) == 0 {
+			return fmt.Errorf("skillId required")
+		}
+		app.SkillView(pos[0])
+	case "enable":
+		if len(pos) == 0 {
+			return fmt.Errorf("skillId required")
+		}
+		app.SkillEnable(pos[0])
+	default:
+		return fmt.Errorf("unknown skills subcommand %q", args[0])
+	}
+	return nil
+}
+
+func reviewsCmd(args []string) error {
+	if len(args) < 1 || args[0] != "list" {
+		return fmt.Errorf("usage: numen reviews list --run <runId>")
+	}
+	fs := flag.NewFlagSet("reviews list", flag.ContinueOnError)
+	runID := fs.String("run", "", "run id")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *runID == "" {
+		return fmt.Errorf("--run required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).ReviewsList(*runID)
+	return nil
+}
+
+func cliApp(a *app) *cli.App {
+	return &cli.App{
+		Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals,
+		Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry,
+		Enablement: a.enablement, Mode: a.stores.Mode,
+		Sessions: a.sessions, Checkpoints: a.checkpoints, Memories: a.memories,
+		MemoryWriter: a.memoryWriter, Skills: a.skillsStore, Reviews: a.reviews,
+		PromptBuilder: a.promptBuilder, Compressor: a.compressor, ModelClient: a.modelClient,
+	}
 }
 
 func splitList(s string) []string {

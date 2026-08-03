@@ -20,11 +20,19 @@ type Manager struct {
 }
 
 type registryFile struct {
-	Enabled   map[string]bool `json:"enabled,omitempty"`
-	Installed map[string]bool `json:"installed,omitempty"`
+	Enabled   map[string]bool   `json:"enabled,omitempty"`
+	Installed map[string]bool   `json:"installed,omitempty"`
+	Status    map[string]string `json:"status,omitempty"`
+	Trace     map[string]string `json:"trace,omitempty"`
 }
 
 func (m *Manager) list() ([]string, error) {
+	if _, err := os.Stat(m.Root); err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	entries, err := os.ReadDir(m.Root)
 	if err != nil {
 		return nil, err
@@ -43,7 +51,7 @@ func (m *Manager) list() ([]string, error) {
 }
 
 func (m *Manager) read() (registryFile, error) {
-	reg := registryFile{Enabled: map[string]bool{}, Installed: map[string]bool{}}
+	reg := registryFile{Enabled: map[string]bool{}, Installed: map[string]bool{}, Status: map[string]string{}, Trace: map[string]string{}}
 	if m.RegistryPath == "" {
 		return reg, nil
 	}
@@ -65,6 +73,12 @@ func (m *Manager) read() (registryFile, error) {
 	}
 	if reg.Installed == nil {
 		reg.Installed = map[string]bool{}
+	}
+	if reg.Status == nil {
+		reg.Status = map[string]string{}
+	}
+	if reg.Trace == nil {
+		reg.Trace = map[string]string{}
 	}
 	return reg, nil
 }

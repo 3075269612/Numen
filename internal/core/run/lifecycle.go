@@ -31,11 +31,12 @@ type TraceStore interface {
 
 // Service orchestrates run lifecycle and tool dispatch.
 type Service struct {
-	Runs       RunStore
-	Traces     TraceStore
-	Approvals  approval.Store
-	Dispatcher tool.Dispatcher
-	Now        func() time.Time
+	Runs          RunStore
+	Traces        TraceStore
+	Approvals     approval.Store
+	Dispatcher    tool.Dispatcher
+	OnRunFinished func(Run)
+	Now           func() time.Time
 
 	mu       sync.Mutex
 	cancels  map[ID]context.CancelFunc
@@ -158,6 +159,9 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 	}
 	_ = s.Runs.Update(r)
 	s.trace(r, "lifecycle", "run_finished", map[string]any{"status": string(r.Status)})
+	if s.OnRunFinished != nil {
+		s.OnRunFinished(r)
+	}
 }
 
 // Cancel stops a running run; terminal runs return unchanged (idempotent).

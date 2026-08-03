@@ -6,7 +6,10 @@ import (
 
 	"numen/internal/core/approval"
 	"numen/internal/core/artifact"
+	corectx "numen/internal/core/context"
+	"numen/internal/core/memory"
 	"numen/internal/core/run"
+	"numen/internal/core/skill"
 	"numen/internal/core/tool"
 )
 
@@ -29,14 +32,39 @@ type App struct {
 	Registry   *tool.Registry
 	Enablement *tool.Enablement
 	Mode       string
+
+	Sessions      corectx.SessionStore
+	Checkpoints   corectx.ContextCheckpointStore
+	Memories      memory.MemoryStore
+	MemoryWriter  memory.SerializedMemoryWriter
+	Skills        skill.SkillStore
+	Reviews       skill.ReviewStore
+	PromptBuilder corectx.PromptBuilder
+	Compressor    corectx.ContextCompressor
+	ModelClient   corectx.ModelClient
 }
 
 func (a *App) Start(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, calls []tool.Call) string {
 	return a.StartWithTools(ctx, session, user, runTimeout, toolTimeout, nil, calls)
 }
 
+func (a *App) trace(kind, action string, detail map[string]any) {
+	if a.Traces == nil {
+		return
+	}
+	_ = a.Traces.Append(run.Trace{
+		TraceID: run.NewTraceID(), Kind: kind, Action: action,
+		Detail: detail, Timestamp: time.Now(),
+	})
+}
+
 // StartWithTools starts a run with a run-level tool enablement list.
 func (a *App) StartWithTools(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) string {
+	if a.Sessions != nil {
+		if _, err := a.Sessions.Get(session); err != nil {
+			_ = a.Sessions.Create(corectx.Session{SessionID: session, UserID: user, CreatedAt: time.Now()})
+		}
+	}
 	r, err := a.Runs.StartWithEnablement(ctx, run.SessionID(session), run.UserID(user), runTimeout, toolTimeout, enabledTools, calls)
 	if err != nil {
 		Failure("invalid", "START_FAILED", err.Error())

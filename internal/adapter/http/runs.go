@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	corectx "numen/internal/core/context"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -60,6 +61,11 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", err.Error())
 				return
 			}
+		}
+	}
+	if s.App.Sessions != nil {
+		if _, err := s.App.Sessions.Get(body.SessionID); err != nil {
+			_ = s.App.Sessions.Create(corectx.Session{SessionID: body.SessionID, UserID: body.UserID, CreatedAt: time.Now()})
 		}
 	}
 	started, err := s.App.Runs.StartWithEnablement(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), rt, tt, body.EnableTools, body.Tools)

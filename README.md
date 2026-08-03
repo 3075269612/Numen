@@ -21,7 +21,7 @@ go test ./...
 CLI 默认使用文件存储（`.numen-data/`），一次命令即一次进程，运行记录可跨命令查询。
 
 ```text
-numen run start --session s1 --user u1 [--timeout 5m] [--tool-timeout 30s] [--tools '<json>'] [--async] [--store memory|file] [--data-dir <dir>] [--base-dir <dir>]
+numen run start --session s1 --user u1 [--timeout 5m] [--tool-timeout 30s] [--tools '<json>'] [--async] [--review-enabled true|false] [--store memory|file] [--data-dir <dir>] [--base-dir <dir>]
 numen run status <runId>
 numen run cancel <runId>
 numen run traces <runId>
@@ -32,6 +32,20 @@ numen approval reject <approvalId> --by <userId>
 numen tools list [--user <userId>] [--session <sessionId>] [--run <runId>] [--enablement <file>]
 numen tools executions --run <runId> [--session <sessionId>] [--tool <name>] [--call <callId>]
 numen artifact get <artifactId>
+numen sessions show <sessionId>
+numen sessions messages <sessionId>
+numen context build --session <sessionId> [--instructions "<text>"]
+numen context compress --session <sessionId> --input-tokens <n>
+numen context checkpoints --session <sessionId>
+numen context checkpoint get <checkpointId>
+numen memory write --user <userId> --role <roleId> --category <category> --content "<text>"
+numen memory read --user <userId> --role <roleId> --category <category> --id <memoryId>
+numen memory archive --user <userId> --id <memoryId>
+numen memory search --user <userId> --role <roleId> --query "<text>"
+numen skills index
+numen skills view <skillId>
+numen skills enable <skillId>
+numen reviews list --run <runId>
 ```
 
 `run start` 默认等待运行到达终态并输出终态结果；`--async` 立即返回运行上下文。
@@ -128,3 +142,16 @@ toolRiskLevel），不实现 stdio/HTTP 传输；未来接入的 MCP 工具必�
 - `memory`：进程内存储，当前进程完整可用。
 - `file`：JSON 文件存储，跨进程/重启可恢复。
 - 无数据库依赖；PostgreSQL 仅接口预留。
+
+## Context & Memory
+
+- 会话消息按 `data-dir/sessions/<sessionId>.jsonl` 追加保存，原始历史不被压缩改写。
+- 每次 run 的 assistant 工具调用与 tool 结果会自动写入所属会话历史。
+- 压缩 checkpoint 保存在 `data-dir/context/<sessionId>/checkpoints/`，摘要可查询。
+- 长期记忆以 Markdown 文件为事实源，布局为
+  `data-dir/memory/<userId>/<roleId>/<category>.md`，支持逻辑归档、关键词检索与
+  来源追踪。
+- 技能只向 Prompt 注入索引；完整 SKILL.md 通过 skills_view 按需加载。后台复盘默认
+  在每次运行结束后执行，复盘产生的技能默认进入草稿/禁用状态。
+- 附件仅当轮随请求发送，不持久化附件本体。
+- 本仓库不包含简历、岗位、求职等业务场景。

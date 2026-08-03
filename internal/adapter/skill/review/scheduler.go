@@ -1,0 +1,130 @@
+package review
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	corectx "numen/internal/core/context"
+	"numen/internal/core/memory"
+	"numen/internal/core/run"
+	"numen/internal/core/skill"
+)
+
+// Scheduler triggers a background review when a run finishes.
+type Scheduler struct {
+	Reviews skill.ReviewStore
+	Applier skill.ExperienceApplier
+	Traces  run.TraceStore
+	Client  corectx.ModelClient
+	Enabled bool
+	RoleID  string
+}
+
+// OnRunFinished is called by the run lifecycle after a terminal state.
+func (s *Scheduler) OnRunFinished(r run.Run) {
+	if !s.Enabled || s.Reviews == nil || s.Applier == nil {
+		return
+	}
+	roleID := s.RoleID
+	if roleID == "" {
+		roleID = "default"
+	}
+	memoryWrites, skillWrites := s.reviewPlans(r, roleID)
+	review := skill.ExperienceReview{
+		ReviewID:      fmt.Sprintf("review-%s", r.RunID),
+		RunID:         string(r.RunID),
+		SessionID:     string(r.SessionID),
+		UserID:        string(r.UserID),
+		RoleID:        roleID,
+		SourceTraceID: r.TraceID,
+		Status:        skill.ReviewPending,
+		MemoryWrites:  memoryWrites,
+		SkillWrites:   skillWrites,
+		CreatedAt:     time.Now(),
+	}
+	_ = s.Reviews.Save(review)
+	s.trace("review", "review_started", map[string]any{"runId": string(r.RunID), "reviewId": review.ReviewID})
+	go s.execute(review)
+}
+
+type reviewPayload struct {
+	MemoryWrites []struct {
+		Category string `json:"category"`
+		Content  string `json:"content"`
+	} `json:"memory_writes"`
+	SkillWrites []struct {
+		SkillID     string `json:"skill_id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Body        string `json:"body"`
+	} `json:"skill_writes"`
+}
+
+func (s *Scheduler) reviewPlans(r run.Run, roleID string) ([]memory.MemoryWriteRequest, []skill.SkillWritePlan) {
+	var memoryWrites []memory.MemoryWriteRequest
+	var skillWrites []skill.SkillWritePlan
+	if s.Client != nil {
+		prompt := "请复盘本次运行，输出 JSON：{\"memory_writes\":[{\"category\":\"EVENT\",\"content\":\"...\"}],\"skill_writes\":[{\"skill_id\":\"...\",\"name\":\"...\",\"description\":\"...\",\"body\":\"...\"}]}\n运行摘要：" + fmt.Sprintf("run %s status %s", r.RunID, r.Status)
+		resp, err := s.Client.Chat(context.Background(), corectx.ChatRequest{
+			Messages:  []corectx.Message{{ID: "review", Role: corectx.RoleUser, Content: prompt}},
+			MaxTokens: 2048,
+		})
+		if err == nil {
+			var payload reviewPayload
+			if json.Unmarshal([]byte(resp.Content), &payload) == nil {
+				for _, w := range payload.MemoryWrites {
+					if cat, ok := memory.ParseMemoryCategory(w.Category); ok && w.Content != "" {
+						memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
+							UserID: string(r.UserID), RoleID: roleID, Category: cat, Scope: memory.ScopeRole,
+							Content: w.Content, SourceSessionID: string(r.SessionID),
+							SourceTraceID: r.TraceID, Confidence: 80,
+						})
+					}
+				}
+				for _, w := range payload.SkillWrites {
+					if w.SkillID == "" || w.Body == "" {
+						continue
+					}
+					skillWrites = append(skillWrites, skill.SkillWritePlan{
+						SkillID: w.SkillID, Name: w.Name, Description: w.Description,
+						Body: w.Body, SourceTraceID: r.TraceID,
+					})
+				}
+			}
+		}
+	}
+	if len(memoryWrites) == 0 {
+		memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
+			UserID: string(r.UserID), RoleID: roleID, Category: memory.CategorySummary,
+			Scope: memory.ScopeRole, Content: fmt.Sprintf("run %s finished with status %s", r.RunID, r.Status),
+			SourceSessionID: string(r.SessionID), SourceTraceID: r.TraceID, Confidence: 80,
+		})
+	}
+	return memoryWrites, skillWrites
+}
+
+func (s *Scheduler) execute(review skill.ExperienceReview) {
+	review.Status = skill.ReviewRunning
+	_ = s.Reviews.Save(review)
+	if _, err := s.Applier.Apply(review); err != nil {
+		review.Status = skill.ReviewFailed
+		review.Error = err.Error()
+	} else {
+		review.Status = skill.ReviewSucceeded
+	}
+	review.FinishedAt = time.Now()
+	_ = s.Reviews.Save(review)
+	s.trace("review", "review_finished", map[string]any{"reviewId": review.ReviewID, "status": string(review.Status), "error": review.Error})
+}
+
+func (s *Scheduler) trace(kind, action string, detail map[string]any) {
+	if s.Traces == nil {
+		return
+	}
+	_ = s.Traces.Append(run.Trace{
+		TraceID: run.NewTraceID(), Kind: kind, Action: action,
+		Detail: detail, Timestamp: time.Now(),
+	})
+}

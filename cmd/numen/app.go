@@ -7,7 +7,17 @@ import (
 
 	artifactfile "numen/internal/adapter/artifact/file"
 	artifactmemory "numen/internal/adapter/artifact/memory"
+	defaultcompress "numen/internal/adapter/compression/default"
 	adaptermcp "numen/internal/adapter/mcp"
+	memoryfile "numen/internal/adapter/memory/file"
+	memmemory "numen/internal/adapter/memory/memory"
+	memwriter "numen/internal/adapter/memory/writer"
+	fakemodel "numen/internal/adapter/model/fake"
+	defaultprompt "numen/internal/adapter/prompt/default"
+	sessionadapter "numen/internal/adapter/session"
+	sessionfile "numen/internal/adapter/session/file"
+	sessionmemory "numen/internal/adapter/session/memory"
+	reviewadapter "numen/internal/adapter/skill/review"
 	"numen/internal/adapter/store"
 	"numen/internal/adapter/tool/builtin"
 	"numen/internal/adapter/tool/dispatcher"
@@ -17,10 +27,13 @@ import (
 	skillstool "numen/internal/adapter/tool/skills"
 	webtool "numen/internal/adapter/tool/web"
 	"numen/internal/core/artifact"
+	corectx "numen/internal/core/context"
 	coremcp "numen/internal/core/mcp"
+	"numen/internal/core/memory"
 	"numen/internal/core/permission"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
+	"numen/internal/core/skill"
 	"numen/internal/core/tool"
 )
 
@@ -33,21 +46,31 @@ type appConfig struct {
 	MemoryFile        string
 	SkillsRoot        string
 	SkillsRegistry    string
+	ReviewEnabled     bool
 	McpServers        []coremcp.ServerConfig
 	McpDescriptors    []coremcp.ToolDescriptor
 	McpHandlerFactory func(tool.Definition) tool.Tool
 }
 
 type app struct {
-	svc         *run.Service
-	stores      *store.Stores
-	policy      sandbox.Policy
-	registry    *tool.Registry
-	executions  tool.ToolExecutionStore
-	artifacts   artifact.Store
-	enablement  *tool.Enablement
-	memoryStore *memorytool.Store
-	skills      *skillstool.Manager
+	svc           *run.Service
+	stores        *store.Stores
+	policy        sandbox.Policy
+	registry      *tool.Registry
+	executions    tool.ToolExecutionStore
+	artifacts     artifact.Store
+	enablement    *tool.Enablement
+	memoryStore   *memorytool.Store
+	skills        *skillstool.Manager
+	sessions      corectx.SessionStore
+	checkpoints   corectx.ContextCheckpointStore
+	memories      memory.MemoryStore
+	memoryWriter  memory.SerializedMemoryWriter
+	skillsStore   skill.SkillStore
+	reviews       skill.ReviewStore
+	promptBuilder corectx.PromptBuilder
+	compressor    corectx.ContextCompressor
+	modelClient   corectx.ModelClient
 }
 
 func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
@@ -58,6 +81,7 @@ func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
 		MemoryFile:     filepath.Join(dataDir, "memory.json"),
 		SkillsRoot:     filepath.Join(dataDir, "skills"),
 		SkillsRegistry: filepath.Join(dataDir, "skills-registry.json"),
+		ReviewEnabled:  true,
 	}
 }
 
@@ -80,6 +104,36 @@ func buildApp(cfg appConfig) (*app, error) {
 
 	mem := memorytool.NewStore(cfg.MemoryFile)
 	skills := &skillstool.Manager{Root: cfg.SkillsRoot, RegistryPath: cfg.SkillsRegistry}
+	reviews := reviewadapter.NewMemoryReviewStore()
+	promptBuilder := defaultprompt.New()
+	compressor := defaultcompress.New()
+	modelClient := fakemodel.New()
+
+	var sessions corectx.SessionStore
+	var checkpoints corectx.ContextCheckpointStore
+	var memories memory.MemoryStore
+	if cfg.StoreMode == "file" {
+		sf, err := sessionfile.New(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		sessions = sf
+		cp, err := defaultcompress.NewCheckpointStore(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		checkpoints = cp
+		mf, err := memoryfile.New(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		memories = mf
+	} else {
+		sessions = sessionmemory.New()
+		checkpoints = defaultcompress.NewMemoryCheckpointStore()
+		memories = memmemory.New()
+	}
+	memoryWriter := memwriter.New(memories)
 
 	handlers := []tool.Tool{
 		&builtin.CalculatorToolHandler{},
@@ -91,11 +145,11 @@ func buildApp(cfg appConfig) (*app, error) {
 		&filetool.DocumentWriteToolHandler{Policy: cfg.Policy, Traces: st.Traces},
 		&filetool.DocumentListToolHandler{Policy: cfg.Policy, Traces: st.Traces},
 		&webtool.FetchToolHandler{},
-		&memorytool.MemoryWriteToolHandler{Store: mem},
-		&memorytool.MemoryRecallToolHandler{Store: mem},
-		&skillstool.SkillsListToolHandler{Manager: skills},
-		&skillstool.SkillViewToolHandler{Manager: skills},
-		&skillstool.SkillManageToolHandler{Manager: skills},
+		&memorytool.CoreMemoryWriteToolHandler{Store: memories, Traces: st.Traces, RoleID: "default"},
+		&memorytool.CoreMemoryRecallToolHandler{Store: memories, Traces: st.Traces, RoleID: "default", Legacy: mem},
+		&skillstool.CoreSkillsListToolHandler{Store: skills},
+		&skillstool.CoreSkillViewToolHandler{Store: skills},
+		&skillstool.CoreSkillManageToolHandler{Store: skills, Legacy: skills},
 	}
 	for _, h := range handlers {
 		if err := reg.Register(h); err != nil {
@@ -175,15 +229,29 @@ func buildApp(cfg appConfig) (*app, error) {
 	d.PollInterval = 25 * time.Millisecond
 
 	svc := run.NewService(st.Runs, st.Traces, st.Approvals, d)
+	scheduler := &reviewadapter.Scheduler{Reviews: reviews, Applier: reviewadapter.New(memories, skills), Traces: st.Traces, Client: modelClient, Enabled: cfg.ReviewEnabled, RoleID: "default"}
+	svc.OnRunFinished = func(r run.Run) {
+		_ = sessionadapter.CaptureRun(r, sessions)
+		scheduler.OnRunFinished(r)
+	}
 	return &app{
-		svc:         svc,
-		stores:      st,
-		policy:      cfg.Policy,
-		registry:    reg,
-		executions:  st.Executions,
-		artifacts:   artifacts,
-		enablement:  enablement,
-		memoryStore: mem,
-		skills:      skills,
+		svc:           svc,
+		stores:        st,
+		policy:        cfg.Policy,
+		registry:      reg,
+		executions:    st.Executions,
+		artifacts:     artifacts,
+		enablement:    enablement,
+		memoryStore:   mem,
+		skills:        skills,
+		sessions:      sessions,
+		checkpoints:   checkpoints,
+		memories:      memories,
+		memoryWriter:  memoryWriter,
+		skillsStore:   skills,
+		reviews:       reviews,
+		promptBuilder: promptBuilder,
+		compressor:    compressor,
+		modelClient:   modelClient,
 	}, nil
 }
