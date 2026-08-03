@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"numen/internal/core/agent"
 	"numen/internal/core/approval"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
@@ -33,6 +34,7 @@ type App struct {
 	PromptBuilder corectx.PromptBuilder
 	Compressor    corectx.ContextCompressor
 	ModelClient   corectx.ModelClient
+	Runtime       agent.AgentRuntime
 }
 
 type Server struct {
@@ -53,9 +55,13 @@ func (s *Server) trace(kind, action string, detail map[string]any) {
 func New(addr string, app *App) *http.Server {
 	s := &Server{App: app, Now: time.Now}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat", s.handleChat)
+	mux.HandleFunc("POST /v1/chat/stream", s.handleChatStream)
 	mux.HandleFunc("POST /v1/runs", s.handleStart)
 	mux.HandleFunc("GET /v1/runs/{runId}", s.handleStatus)
+	mux.HandleFunc("POST /v1/runs/{runId}/interrupt", s.handleInterrupt)
 	mux.HandleFunc("POST /v1/runs/{runId}/cancel", s.handleCancel)
+	mux.HandleFunc("POST /v1/runs/{runId}/resume", s.handleResume)
 	mux.HandleFunc("GET /v1/runs/{runId}/traces", s.handleRunTraces)
 	mux.HandleFunc("GET /v1/traces/{traceId}", s.handleTrace)
 	mux.HandleFunc("GET /v1/approvals", s.handleApprovals)
@@ -64,6 +70,7 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
 	mux.HandleFunc("GET /v1/tool-executions", s.handleToolExecutions)
 	mux.HandleFunc("GET /v1/artifacts/{artifactId}", s.handleArtifact)
+	mux.HandleFunc("GET /v1/sessions", s.handleSessionList)
 	mux.HandleFunc("GET /v1/sessions/{sessionId}", s.handleSessionGet)
 	mux.HandleFunc("GET /v1/sessions/{sessionId}/messages", s.handleSessionMessages)
 	mux.HandleFunc("POST /v1/sessions/{sessionId}/messages", s.handleSessionAppend)

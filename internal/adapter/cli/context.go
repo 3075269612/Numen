@@ -38,6 +38,20 @@ func (a *App) SessionMessages(sessionID string, limit int) {
 	Success(map[string]any{"messages": messages})
 }
 
+// SessionList prints all sessions for one user, newest first.
+func (a *App) SessionList(userID string) {
+	if a.Sessions == nil {
+		Failure("tool_error", "SESSION_STORE_UNAVAILABLE", "session store not configured")
+		return
+	}
+	list, err := a.Sessions.ListByUser(userID)
+	if err != nil {
+		Failure("invalid", "SESSION_LIST_FAILED", err.Error())
+		return
+	}
+	Success(map[string]any{"sessions": list})
+}
+
 // ContextBuild builds a prompt and prints stable prefix plus messages.
 func (a *App) ContextBuild(sessionID, instructions string) {
 	if a.Sessions == nil || a.PromptBuilder == nil {

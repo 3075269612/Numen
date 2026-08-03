@@ -2,6 +2,7 @@ package run_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -18,7 +19,7 @@ func TestConcurrentRunsStayIsolated(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := svc.Start(context.Background(), "s1", "u1", 0, 0, nil)
+			r, err := svc.Start(context.Background(), run.SessionID(fmt.Sprintf("s%d", i)), "u1", 0, 0, nil)
 			if err != nil {
 				t.Error(err)
 				return

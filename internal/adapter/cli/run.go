@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"numen/internal/core/agent"
 	"numen/internal/core/approval"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
@@ -42,6 +44,7 @@ type App struct {
 	PromptBuilder corectx.PromptBuilder
 	Compressor    corectx.ContextCompressor
 	ModelClient   corectx.ModelClient
+	Runtime       agent.AgentRuntime
 }
 
 func (a *App) Start(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, calls []tool.Call) string {
@@ -116,21 +119,72 @@ func (a *App) Cancel(id string) {
 	Success(runView(r, a.Mode))
 }
 
+// InterruptRun asks the agent runtime to stop at the next safe point.
+func (a *App) InterruptRun(id string) {
+	if a.Runtime != nil {
+		if err := a.Runtime.Interrupt(run.ID(id)); err == nil {
+			if r, serr := a.Runs.Status(run.ID(id)); serr == nil {
+				Success(runView(r, a.Mode))
+				return
+			}
+		}
+	}
+	a.Cancel(id)
+}
+
+// CancelRun permanently cancels an agent run or falls back to legacy cancel.
+func (a *App) CancelRun(id string) {
+	if a.Runtime != nil {
+		if err := a.Runtime.Cancel(run.ID(id)); err == nil {
+			if r, serr := a.Runs.Status(run.ID(id)); serr == nil {
+				Success(runView(r, a.Mode))
+				return
+			}
+		}
+	}
+	a.Cancel(id)
+}
+
+// ResumeRun creates a new run that inherits unfinished tool calls.
+func (a *App) ResumeRun(id, instructions string) {
+	if a.Runtime == nil {
+		Failure("invalid", "NOT_CONFIGURED", "agent runtime not configured")
+		return
+	}
+	res, err := a.Runtime.Resume(context.Background(), run.ID(id), instructions)
+	if err != nil {
+		var ae *agent.Error
+		if errors.As(err, &ae) {
+			Failure("conflict", ae.Code, ae.Message)
+			return
+		}
+		Failure("invalid", "RESUME_FAILED", err.Error())
+		return
+	}
+	Success(runView(res.Run, a.Mode))
+}
+
 func runView(r run.Run, mode string) map[string]any {
 	recovery := "process-scoped"
 	if mode == "file" {
 		recovery = "persisted across restarts"
 	}
 	return map[string]any{
-		"runId":       r.RunID,
-		"sessionId":   r.SessionID,
-		"userId":      r.UserID,
-		"status":      r.Status,
-		"startedAt":   r.StartedAt,
-		"endedAt":     r.EndedAt,
-		"result":      r.Result,
-		"storageMode": mode,
-		"recovery":    recovery,
-		"toolCalls":   r.ToolCalls,
+		"runId":            r.RunID,
+		"sessionId":        r.SessionID,
+		"userId":           r.UserID,
+		"status":           r.Status,
+		"startedAt":        r.StartedAt,
+		"endedAt":          r.EndedAt,
+		"result":           r.Result,
+		"stage":            r.Stage,
+		"modelCallCount":   r.ModelCallCount,
+		"toolCallCount":    r.ToolCallCount,
+		"maxModelCalls":    r.MaxModelCalls,
+		"maxToolCalls":     r.MaxToolCalls,
+		"resumedFromRunId": r.ResumedFromRunID,
+		"storageMode":      mode,
+		"recovery":         recovery,
+		"toolCalls":        r.ToolCalls,
 	}
 }

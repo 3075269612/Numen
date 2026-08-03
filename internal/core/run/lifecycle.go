@@ -65,6 +65,13 @@ func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, us
 	if session == "" || user == "" {
 		return Run{}, fmt.Errorf("sessionId and userId required")
 	}
+	active, err := s.HasActiveRun(session)
+	if err != nil {
+		return Run{}, err
+	}
+	if active {
+		return Run{}, fmt.Errorf("session already has an active run")
+	}
 	rt, tt := NormalizeTimeouts(runTimeout, toolTimeout)
 	id := NewRunID()
 	r := Run{
@@ -186,6 +193,74 @@ func (s *Service) Cancel(id ID) (Run, error) {
 	_ = s.Runs.Update(r)
 	s.trace(r, "lifecycle", "run_cancelled", nil)
 	return r, nil
+}
+
+// HasActiveRun reports whether the session already owns a non-terminal run.
+func (s *Service) HasActiveRun(session SessionID) (bool, error) {
+	runs, err := s.Runs.ListBySession(session)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range runs {
+		if !r.Status.IsTerminal() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Interrupt ends a non-agent run as interrupted. Agent runs are interrupted
+// through their runtime signal so the conversation loop can stop at a safe point.
+func (s *Service) Interrupt(id ID) (Run, error) {
+	r, err := s.Runs.Get(id)
+	if err != nil {
+		return Run{}, err
+	}
+	if r.Status.IsTerminal() {
+		return r, nil
+	}
+	r.Status = StatusInterrupted
+	r.Stage = StageInterrupted
+	r.Result = Result{Kind: "interrupted", Message: "run interrupted by user"}
+	r.EndedAt = s.Now()
+	_ = s.Runs.Update(r)
+	s.trace(r, "lifecycle", "run_interrupted", nil)
+	return r, nil
+}
+
+// CancelPermanent ends a non-agent run as interrupted and marks it non-resumable.
+func (s *Service) CancelPermanent(id ID) (Run, error) {
+	r, err := s.Interrupt(id)
+	if err != nil {
+		return Run{}, err
+	}
+	if r.Status == StatusInterrupted && !r.EndedAt.IsZero() {
+		r.CancelledPermanent = true
+		_ = s.Runs.Update(r)
+	}
+	return r, nil
+}
+
+// Recover marks non-terminal runs as failed after a crash or restart.
+func (s *Service) Recover() error {
+	runs, err := s.Runs.List()
+	if err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if r.Status.IsTerminal() {
+			continue
+		}
+		r.Status = StatusFailed
+		r.Stage = StageFailed
+		r.Result = Result{Kind: "crashed", Message: "run marked failed after process restart"}
+		r.EndedAt = s.Now()
+		if err := s.Runs.Update(r); err != nil {
+			return err
+		}
+		s.trace(r, "lifecycle", "run_crashed_recovered", nil)
+	}
+	return nil
 }
 
 // Status returns the current run state.

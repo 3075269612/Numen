@@ -3,6 +3,7 @@ package memory
 import (
 	"sort"
 	"sync"
+	"time"
 
 	corectx "numen/internal/core/context"
 )
@@ -72,5 +73,30 @@ func (s *Store) LoadMessages(sessionID string) ([]corectx.Message, error) {
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
+	return out, nil
+}
+
+func (s *Store) UpdateLastMessageAt(sessionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[sessionID]
+	if !ok {
+		return corectx.ErrNotFound
+	}
+	session.LastMessageAt = time.Now()
+	s.sessions[sessionID] = session
+	return nil
+}
+
+func (s *Store) ListByUser(userID string) ([]corectx.Session, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]corectx.Session, 0)
+	for _, session := range s.sessions {
+		if session.UserID == userID {
+			out = append(out, session)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastMessageAt.After(out[j].LastMessageAt) })
 	return out, nil
 }

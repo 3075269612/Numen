@@ -19,12 +19,34 @@ type UserID string
 type Status string
 
 const (
-	StatusPending   Status = "pending"
-	StatusRunning   Status = "running"
-	StatusSucceeded Status = "succeeded"
-	StatusFailed    Status = "failed"
-	StatusCancelled Status = "cancelled"
-	StatusTimedOut  Status = "timed_out"
+	StatusPending        Status = "pending"
+	StatusRunning        Status = "running"
+	StatusSucceeded      Status = "succeeded"
+	StatusFailed         Status = "failed"
+	StatusCancelled      Status = "cancelled"
+	StatusTimedOut       Status = "timed_out"
+	StatusInterrupted    Status = "interrupted"
+	StatusBudgetExceeded Status = "budget_exceeded"
+)
+
+// Stage is the fine-grained lifecycle phase of an agent run.
+type Stage string
+
+const (
+	StageStarted               Stage = "started"
+	StagePromptBuilt           Stage = "prompt_built"
+	StageModelRequested        Stage = "model_requested"
+	StageModelResponded        Stage = "model_responded"
+	StageToolCallReceived      Stage = "tool_call_received"
+	StageToolExecutionStarted  Stage = "tool_execution_started"
+	StageToolExecutionFinished Stage = "tool_execution_finished"
+	StagePermissionDenied      Stage = "permission_denied"
+	StageContextCompressed     Stage = "context_compressed"
+	StageSessionPersisted      Stage = "session_persisted"
+	StageFinalResponse         Stage = "final_response"
+	StageFailed                Stage = "failed"
+	StageInterrupted           Stage = "interrupted"
+	StageBudgetExceeded        Stage = "budget_exceeded"
 )
 
 // Duration marshals as a Go duration string in JSON contracts.
@@ -59,24 +81,32 @@ type Result struct {
 
 // Run is the root entity for agent execution.
 type Run struct {
-	RunID       ID          `json:"runId"`
-	SessionID   SessionID   `json:"sessionId"`
-	UserID      UserID      `json:"userId"`
-	Status      Status      `json:"status"`
-	Timeout     Duration    `json:"timeout"`
-	ToolTimeout Duration    `json:"toolTimeout"`
-	CreatedAt   time.Time   `json:"createdAt"`
-	StartedAt   time.Time   `json:"startedAt,omitempty"`
-	EndedAt     time.Time   `json:"endedAt,omitempty"`
-	Result      Result      `json:"result,omitempty"`
-	TraceID     string      `json:"traceId,omitempty"`
-	ToolCalls   []tool.Call `json:"toolCalls,omitempty"`
+	RunID              ID          `json:"runId"`
+	SessionID          SessionID   `json:"sessionId"`
+	UserID             UserID      `json:"userId"`
+	Status             Status      `json:"status"`
+	Stage              Stage       `json:"stage,omitempty"`
+	Timeout            Duration    `json:"timeout"`
+	ToolTimeout        Duration    `json:"toolTimeout"`
+	CreatedAt          time.Time   `json:"createdAt"`
+	StartedAt          time.Time   `json:"startedAt,omitempty"`
+	EndedAt            time.Time   `json:"endedAt,omitempty"`
+	Result             Result      `json:"result,omitempty"`
+	TraceID            string      `json:"traceId,omitempty"`
+	ToolCalls          []tool.Call `json:"toolCalls,omitempty"`
+	MaxModelCalls      int         `json:"maxModelCalls,omitempty"`
+	MaxToolCalls       int         `json:"maxToolCalls,omitempty"`
+	ModelCallCount     int         `json:"modelCallCount,omitempty"`
+	ToolCallCount      int         `json:"toolCallCount,omitempty"`
+	ResumedFromRunID   ID          `json:"resumedFromRunId,omitempty"`
+	CancelledPermanent bool        `json:"cancelledPermanent,omitempty"`
 }
 
 // IsTerminal reports whether the status can no longer transition.
 func (s Status) IsTerminal() bool {
 	switch s {
-	case StatusSucceeded, StatusFailed, StatusCancelled, StatusTimedOut:
+	case StatusSucceeded, StatusFailed, StatusCancelled, StatusTimedOut,
+		StatusInterrupted, StatusBudgetExceeded:
 		return true
 	}
 	return false
@@ -87,5 +117,6 @@ type RunStore interface {
 	Create(Run) error
 	Get(ID) (Run, error)
 	List() ([]Run, error)
+	ListBySession(SessionID) ([]Run, error)
 	Update(Run) error
 }

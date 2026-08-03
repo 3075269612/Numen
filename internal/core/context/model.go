@@ -2,6 +2,14 @@ package context
 
 import "context"
 
+// StreamDelta is one model text delta emitted during a streaming response.
+type StreamDelta struct {
+	Text string
+}
+
+// StreamCallback receives model deltas and can abort the stream with an error.
+type StreamCallback func(StreamDelta) error
+
 // UsageInfo carries real model token usage returned by a provider.
 type UsageInfo struct {
 	InputTokens  int `json:"inputTokens"`
@@ -18,11 +26,14 @@ type ChatRequest struct {
 
 // ChatResponse is the model-boundary response envelope.
 type ChatResponse struct {
-	Content string
-	Usage   UsageInfo
+	Content      string
+	ToolCalls    []ToolCall `json:"toolCalls,omitempty"`
+	FinishReason string     `json:"finishReason,omitempty"`
+	Usage        UsageInfo
 }
 
 // ModelClient is the replaceable boundary to any model provider.
 type ModelClient interface {
 	Chat(ctx context.Context, req ChatRequest) (ChatResponse, error)
+	Stream(ctx context.Context, req ChatRequest, onDelta StreamCallback) (ChatResponse, error)
 }

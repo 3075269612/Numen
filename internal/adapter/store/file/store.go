@@ -74,6 +74,30 @@ func (s *RunStore) List() ([]run.Run, error) {
 	return out, nil
 }
 
+func (s *RunStore) ListBySession(sessionID run.SessionID) ([]run.Run, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entries, err := os.ReadDir(filepath.Join(s.root, "runs"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]run.Run, 0)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		var r run.Run
+		if err := readLastLine(filepath.Join(s.root, "runs", e.Name()), &r); err != nil {
+			return nil, err
+		}
+		if r.SessionID == sessionID {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
+}
+
 func (s *RunStore) Update(r run.Run) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

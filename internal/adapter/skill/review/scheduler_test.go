@@ -2,10 +2,12 @@ package review
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	memfile "numen/internal/adapter/memory/file"
+	storemem "numen/internal/adapter/store/memory"
 	corectx "numen/internal/core/context"
 	"numen/internal/core/run"
 	"numen/internal/core/skill"
@@ -65,8 +67,54 @@ func TestSchedulerBuildsSkillWritePlansFromModel(t *testing.T) {
 	t.Fatal("review with skill plans did not succeed")
 }
 
+func TestSchedulerFailureOnlyWritesTrace(t *testing.T) {
+	_, _ = memfile.New(t.TempDir())
+	reviews := NewMemoryReviewStore()
+	traces := storemem.NewTraceStore()
+	s := &Scheduler{
+		Reviews: reviews,
+		Applier: &failingApplier{},
+		Traces:  traces,
+		Enabled: true,
+		RoleID:  "default",
+	}
+	s.OnRunFinished(run.Run{
+		RunID: "r3", SessionID: "s3", UserID: "u3",
+		TraceID: "trace_3", Status: run.StatusSucceeded,
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		review, err := reviews.Get("review-r3")
+		if err == nil && review.Status == skill.ReviewFailed {
+			all, _ := traces.ListByRun("r3")
+			found := false
+			for _, tr := range all {
+				if tr.Action == "review_finished" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("review failure trace missing: %+v", all)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("review did not reach failed state")
+}
+
 type fakeReviewClient struct{}
 
 func (f *fakeReviewClient) Chat(_ context.Context, _ corectx.ChatRequest) (corectx.ChatResponse, error) {
 	return corectx.ChatResponse{Content: `{"memory_writes":[{"category":"EVENT","content":"fact"}],"skill_writes":[{"skill_id":"review-skill","name":"Review","description":"desc","body":"# Review"}]}`}, nil
+}
+
+func (f *fakeReviewClient) Stream(_ context.Context, _ corectx.ChatRequest, _ corectx.StreamCallback) (corectx.ChatResponse, error) {
+	return f.Chat(context.Background(), corectx.ChatRequest{})
+}
+
+type failingApplier struct{}
+
+func (f *failingApplier) Apply(_ skill.ExperienceReview) (skill.ApplyResult, error) {
+	return skill.ApplyResult{}, errors.New("review failed")
 }

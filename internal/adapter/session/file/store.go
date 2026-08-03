@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -102,6 +104,44 @@ func (s *Store) LoadMessages(sessionID string) ([]corectx.Message, error) {
 		}
 		out = append(out, m)
 	}
+	return out, nil
+}
+
+func (s *Store) UpdateLastMessageAt(sessionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var session corectx.Session
+	if err := readJSON(s.sessionPath(sessionID), &session); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return corectx.ErrNotFound
+		}
+		return err
+	}
+	session.LastMessageAt = time.Now()
+	return writeJSONAtomic(s.sessionPath(sessionID), session)
+}
+
+func (s *Store) ListByUser(userID string) ([]corectx.Session, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entries, err := os.ReadDir(filepath.Join(s.root, "sessions"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]corectx.Session, 0)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		var session corectx.Session
+		if err := readJSON(filepath.Join(s.root, "sessions", e.Name()), &session); err != nil {
+			return nil, err
+		}
+		if session.UserID == userID {
+			out = append(out, session)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastMessageAt.After(out[j].LastMessageAt) })
 	return out, nil
 }
 

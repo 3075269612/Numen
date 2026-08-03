@@ -2,6 +2,7 @@ package run_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"numen/internal/core/run"
@@ -11,7 +12,7 @@ func TestRunIDUniqueness(t *testing.T) {
 	svc, _ := newTestService(t)
 	seen := map[run.ID]bool{}
 	for i := 0; i < 100; i++ {
-		r, err := svc.Start(context.Background(), "s1", "u1", 0, 0, nil)
+		r, err := svc.Start(context.Background(), run.SessionID(fmt.Sprintf("s%d", i)), "u1", 0, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

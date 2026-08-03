@@ -49,6 +49,19 @@ func (s *RunStore) List() ([]run.Run, error) {
 	return out, nil
 }
 
+func (s *RunStore) ListBySession(sessionID run.SessionID) ([]run.Run, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]run.Run, 0)
+	for _, r := range s.runs {
+		if r.SessionID == sessionID {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
+}
+
 func (s *RunStore) Update(r run.Run) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

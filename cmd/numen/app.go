@@ -26,6 +26,7 @@ import (
 	memorytool "numen/internal/adapter/tool/memory"
 	skillstool "numen/internal/adapter/tool/skills"
 	webtool "numen/internal/adapter/tool/web"
+	"numen/internal/core/agent"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
 	coremcp "numen/internal/core/mcp"
@@ -71,6 +72,7 @@ type app struct {
 	promptBuilder corectx.PromptBuilder
 	compressor    corectx.ContextCompressor
 	modelClient   corectx.ModelClient
+	runtime       *agent.DefaultRuntime
 }
 
 func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
@@ -234,6 +236,27 @@ func buildApp(cfg appConfig) (*app, error) {
 		_ = sessionadapter.CaptureRun(r, sessions)
 		scheduler.OnRunFinished(r)
 	}
+	loop := &agent.ConversationLoop{
+		Model:        modelClient,
+		Prompt:       promptBuilder,
+		Dispatcher:   d,
+		Sessions:     sessions,
+		Runs:         st.Runs,
+		Traces:       st.Traces,
+		Checkpoints:  checkpoints,
+		Compressor:   compressor,
+		Policy:       corectx.DefaultCompressionPolicy(),
+		MemoryWriter: memoryWriter,
+	}
+	rt := &agent.DefaultRuntime{
+		Loop:     loop,
+		Runs:     st.Runs,
+		Traces:   st.Traces,
+		Sessions: sessions,
+		OnRunFinished: func(r run.Run) {
+			scheduler.OnRunFinished(r)
+		},
+	}
 	return &app{
 		svc:           svc,
 		stores:        st,
@@ -253,5 +276,6 @@ func buildApp(cfg appConfig) (*app, error) {
 		promptBuilder: promptBuilder,
 		compressor:    compressor,
 		modelClient:   modelClient,
+		runtime:       rt,
 	}, nil
 }

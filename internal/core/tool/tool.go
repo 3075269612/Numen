@@ -59,12 +59,13 @@ func Denied(code, message string) Result {
 type Status string
 
 const (
-	CallQueued    Status = "queued"
-	CallRunning   Status = "running"
-	CallSucceeded Status = "succeeded"
-	CallFailed    Status = "failed"
-	CallTimedOut  Status = "timed_out"
-	CallCancelled Status = "cancelled"
+	CallQueued     Status = "queued"
+	CallRunning    Status = "running"
+	CallSucceeded  Status = "succeeded"
+	CallFailed     Status = "failed"
+	CallTimedOut   Status = "timed_out"
+	CallCancelled  Status = "cancelled"
+	CallUnfinished Status = "unfinished"
 )
 
 // Call is an independent failable unit.

@@ -127,3 +127,30 @@ func TestCrossProcessCancel(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", done.Result)
 	}
 }
+
+func TestRecoverMarksNonTerminalRunsFailed(t *testing.T) {
+	root := t.TempDir()
+	st, err := file.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := run.Run{
+		RunID: run.NewRunID(), SessionID: "s1", UserID: "u1",
+		Status: run.StatusRunning, Stage: run.StageStarted,
+		CreatedAt: time.Now(), StartedAt: time.Now(), TraceID: run.NewTraceID(),
+	}
+	if err := st.Runs.Create(active); err != nil {
+		t.Fatal(err)
+	}
+	svc := run.NewService(st.Runs, st.Traces, st.Approvals, nil)
+	if err := svc.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Runs.Get(active.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != run.StatusFailed || got.Result.Kind != "crashed" {
+		t.Fatalf("status=%s result=%+v", got.Status, got.Result)
+	}
+}

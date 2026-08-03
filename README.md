@@ -21,9 +21,12 @@ go test ./...
 CLI 默认使用文件存储（`.numen-data/`），一次命令即一次进程，运行记录可跨命令查询。
 
 ```text
+numen chat --session s1 --user u1 --message "你好" [--instructions "<text>"] [--max-model-calls 30] [--max-tool-calls 100]
 numen run start --session s1 --user u1 [--timeout 5m] [--tool-timeout 30s] [--tools '<json>'] [--async] [--review-enabled true|false] [--store memory|file] [--data-dir <dir>] [--base-dir <dir>]
 numen run status <runId>
+numen run interrupt <runId>
 numen run cancel <runId>
+numen run resume <runId> [--instructions "<text>"]
 numen run traces <runId>
 numen trace get <traceId>
 numen approval list [--status pending]
@@ -34,6 +37,7 @@ numen tools executions --run <runId> [--session <sessionId>] [--tool <name>] [--
 numen artifact get <artifactId>
 numen sessions show <sessionId>
 numen sessions messages <sessionId>
+numen sessions list --user <userId>
 numen context build --session <sessionId> [--instructions "<text>"]
 numen context compress --session <sessionId> --input-tokens <n>
 numen context checkpoints --session <sessionId>
@@ -49,6 +53,8 @@ numen reviews list --run <runId>
 ```
 
 `run start` 默认等待运行到达终态并输出终态结果；`--async` 立即返回运行上下文。
+`numen chat` 与 SSE 流共用同一个 ConversationLoop；`run interrupt` 在当前工具执行
+完成后停止，`run resume` 创建新 run 并继承未完成工具调用。
 `--enable-tools '<json>'` 提供 run 层工具启用列表；`--enablement <file>` 提供
 user/session/run 三层启用列表配置文件。
 在 PowerShell 中传入 JSON 时使用转义引号，例如
@@ -75,9 +81,13 @@ numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file] [
 
 | Method | Path | Description |
 |--------|------|-------------|
+| POST | `/v1/chat` | 发起普通聊天 |
+| POST | `/v1/chat/stream` | 订阅 SSE 聊天流 |
 | POST | `/v1/runs` | 发起运行 |
 | GET | `/v1/runs/{runId}` | 查询状态（含 storageMode/recovery） |
+| POST | `/v1/runs/{runId}/interrupt` | 请求在安全点中断 |
 | POST | `/v1/runs/{runId}/cancel` | 取消运行 |
+| POST | `/v1/runs/{runId}/resume` | 创建续跑 run |
 | GET | `/v1/runs/{runId}/traces` | 查询运行 trace |
 | GET | `/v1/traces/{traceId}` | 查询单条 trace |
 | GET | `/v1/approvals?status=pending` | 查询审批项 |
@@ -86,6 +96,7 @@ numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file] [
 | GET | `/v1/tools` | 查询模型可见工具 schema（支持 userId/sessionId/runId/enableTools） |
 | GET | `/v1/tool-executions` | 查询工具执行记录 |
 | GET | `/v1/artifacts/{artifactId}` | 获取外置 artifact |
+| GET | `/v1/sessions?userId=` | 按用户检索会话 |
 
 ## Unified Tool Interface
 

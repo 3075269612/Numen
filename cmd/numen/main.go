@@ -24,6 +24,8 @@ func main() {
 	switch os.Args[1] {
 	case "run":
 		err = runCmd(os.Args[2:])
+	case "chat":
+		err = chatCmd(os.Args[2:])
 	case "approval":
 		err = approvalCmd(os.Args[2:])
 	case "trace":
@@ -69,11 +71,46 @@ func runCmd(args []string) error {
 		return runStatus(args[1:])
 	case "cancel":
 		return runCancel(args[1:])
+	case "interrupt":
+		return runInterrupt(args[1:])
+	case "resume":
+		return runResume(args[1:])
 	case "traces":
 		return runTraces(args[1:])
 	default:
 		return fmt.Errorf("unknown run subcommand %q", args[0])
 	}
+}
+
+func chatCmd(args []string) error {
+	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
+	session := fs.String("session", "", "session id")
+	user := fs.String("user", "", "user id")
+	message := fs.String("message", "", "message text")
+	instructions := fs.String("instructions", "", "temporary instructions")
+	enableToolsJSON := fs.String("enable-tools", "", "run-level enabled tool names (json array)")
+	maxModelCalls := fs.Int("max-model-calls", 0, "max model calls per run")
+	maxToolCalls := fs.Int("max-tool-calls", 0, "max tool calls per run")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *session == "" || *user == "" {
+		return fmt.Errorf("--session and --user required")
+	}
+	var enabled []string
+	if *enableToolsJSON != "" {
+		if err := json.Unmarshal([]byte(*enableToolsJSON), &enabled); err != nil {
+			return fmt.Errorf("invalid --enable-tools json: %w", err)
+		}
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).Chat(context.Background(), *session, *user, *message, *instructions, *maxModelCalls, *maxToolCalls)
+	return nil
 }
 
 func runStart(args []string) error {
@@ -183,7 +220,54 @@ func runCancel(args []string) error {
 		return err
 	}
 	app := cliApp(a)
-	app.Cancel(id)
+	app.CancelRun(id)
+	return nil
+}
+
+func runInterrupt(args []string) error {
+	fs := flag.NewFlagSet("run interrupt", flag.ContinueOnError)
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, pos := splitArgs(args)
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	id := ""
+	if len(pos) > 0 {
+		id = pos[0]
+	}
+	if id == "" {
+		return fmt.Errorf("runId required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).InterruptRun(id)
+	return nil
+}
+
+func runResume(args []string) error {
+	fs := flag.NewFlagSet("run resume", flag.ContinueOnError)
+	instructions := fs.String("instructions", "", "temporary instructions for resumed run")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, pos := splitArgs(args)
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	id := ""
+	if len(pos) > 0 {
+		id = pos[0]
+	}
+	if id == "" {
+		return fmt.Errorf("runId required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).ResumeRun(id, *instructions)
 	return nil
 }
 
@@ -392,6 +476,9 @@ func serveCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.runtime.Recover(); err != nil {
+		return err
+	}
 	srv := httpapi.New(*addr, &httpapi.App{
 		Runs:          a.svc,
 		Traces:        a.stores.Traces,
@@ -410,6 +497,7 @@ func serveCmd(args []string) error {
 		PromptBuilder: a.promptBuilder,
 		Compressor:    a.compressor,
 		ModelClient:   a.modelClient,
+		Runtime:       a.runtime,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()
@@ -417,7 +505,7 @@ func serveCmd(args []string) error {
 
 func sessionsCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("sessions subcommand required: show|messages")
+		return fmt.Errorf("sessions subcommand required: show|messages|list")
 	}
 	switch args[0] {
 	case "show":
@@ -454,6 +542,23 @@ func sessionsCmd(args []string) error {
 			return err
 		}
 		cliApp(a).SessionMessages(pos[0], *limit)
+		return nil
+	case "list":
+		fs := flag.NewFlagSet("sessions list", flag.ContinueOnError)
+		user := fs.String("user", "", "user id")
+		storeMode := fs.String("store", "file", "memory|file")
+		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *user == "" {
+			return fmt.Errorf("--user required")
+		}
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		if err != nil {
+			return err
+		}
+		cliApp(a).SessionList(*user)
 		return nil
 	default:
 		return fmt.Errorf("unknown sessions subcommand %q", args[0])
@@ -654,6 +759,7 @@ func cliApp(a *app) *cli.App {
 		Sessions: a.sessions, Checkpoints: a.checkpoints, Memories: a.memories,
 		MemoryWriter: a.memoryWriter, Skills: a.skillsStore, Reviews: a.reviews,
 		PromptBuilder: a.promptBuilder, Compressor: a.compressor, ModelClient: a.modelClient,
+		Runtime: a.runtime,
 	}
 }
 

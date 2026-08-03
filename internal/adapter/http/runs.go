@@ -91,6 +91,15 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	if s.App.Runtime != nil {
+		if err := s.App.Runtime.Cancel(run.ID(r.PathValue("runId"))); err == nil {
+			cur, gerr := s.App.Runs.Status(run.ID(r.PathValue("runId")))
+			if gerr == nil {
+				writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
+				return
+			}
+		}
+	}
 	cur, err := s.App.Runs.Cancel(run.ID(r.PathValue("runId")))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error())
@@ -99,21 +108,64 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 	writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
 }
 
+func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
+	if s.App.Runtime != nil {
+		if err := s.App.Runtime.Interrupt(run.ID(r.PathValue("runId"))); err == nil {
+			cur, gerr := s.App.Runs.Status(run.ID(r.PathValue("runId")))
+			if gerr == nil {
+				writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
+				return
+			}
+		}
+	}
+	cur, err := s.App.Runs.Interrupt(run.ID(r.PathValue("runId")))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error())
+		return
+	}
+	writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
+}
+
+type resumeRequest struct {
+	Instructions string `json:"instructions,omitempty"`
+}
+
+func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	if s.App.Runtime == nil {
+		writeError(w, http.StatusInternalServerError, "invalid", "NOT_CONFIGURED", "agent runtime not configured")
+		return
+	}
+	var body resumeRequest
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	res, err := s.App.Runtime.Resume(r.Context(), run.ID(r.PathValue("runId")), body.Instructions)
+	if err != nil {
+		writeError(w, http.StatusConflict, "conflict", "RESUME_INVALID", err.Error())
+		return
+	}
+	writeSuccess(w, http.StatusCreated, runView(res.Run, s.App.Mode))
+}
+
 func runView(r run.Run, mode string) map[string]any {
 	recovery := "process-scoped"
 	if mode == "file" {
 		recovery = "persisted across restarts"
 	}
 	return map[string]any{
-		"runId":       r.RunID,
-		"sessionId":   r.SessionID,
-		"userId":      r.UserID,
-		"status":      r.Status,
-		"startedAt":   r.StartedAt,
-		"endedAt":     r.EndedAt,
-		"result":      r.Result,
-		"storageMode": mode,
-		"recovery":    recovery,
-		"toolCalls":   r.ToolCalls,
+		"runId":            r.RunID,
+		"sessionId":        r.SessionID,
+		"userId":           r.UserID,
+		"status":           r.Status,
+		"startedAt":        r.StartedAt,
+		"endedAt":          r.EndedAt,
+		"result":           r.Result,
+		"stage":            r.Stage,
+		"modelCallCount":   r.ModelCallCount,
+		"toolCallCount":    r.ToolCallCount,
+		"maxModelCalls":    r.MaxModelCalls,
+		"maxToolCalls":     r.MaxToolCalls,
+		"resumedFromRunId": r.ResumedFromRunID,
+		"storageMode":      mode,
+		"recovery":         recovery,
+		"toolCalls":        r.ToolCalls,
 	}
 }

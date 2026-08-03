@@ -21,6 +21,26 @@ func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 	writeSuccess(w, http.StatusOK, session)
 }
 
+func (s *Server) handleSessionList(w http.ResponseWriter, r *http.Request) {
+	if s.App.Sessions == nil {
+		writeError(w, http.StatusServiceUnavailable, "tool_error", "SESSION_STORE_UNAVAILABLE", "session store not configured")
+		return
+	}
+	userID := r.URL.Query().Get("userId")
+	if userID == "" {
+		writeError(w, http.StatusBadRequest, "invalid", "USER_REQUIRED", "userId query parameter required")
+		return
+	}
+	list, err := s.App.Sessions.ListByUser(userID)
+	if err != nil {
+		s.trace("context", "session_list_failed", map[string]any{"userId": userID, "error": err.Error()})
+		writeError(w, http.StatusInternalServerError, "tool_error", "SESSION_LIST_FAILED", err.Error())
+		return
+	}
+	s.trace("context", "session_list", map[string]any{"userId": userID, "count": len(list)})
+	writeSuccess(w, http.StatusOK, map[string]any{"sessions": list})
+}
+
 func (s *Server) handleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	if s.App.Sessions == nil {
 		writeError(w, http.StatusServiceUnavailable, "tool_error", "SESSION_STORE_UNAVAILABLE", "session store not configured")

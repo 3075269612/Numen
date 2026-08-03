@@ -56,3 +56,34 @@ func TestSessionEndpoints(t *testing.T) {
 		t.Fatalf("unexpected messages payload: %+v", payload)
 	}
 }
+
+func TestSessionListByUser(t *testing.T) {
+	sessions := sessionmemory.New()
+	now := time.Now()
+	if err := sessions.Create(corectx.Session{SessionID: "s1", UserID: "u1", CreatedAt: now, LastMessageAt: now.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.Create(corectx.Session{SessionID: "s2", UserID: "u2", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	srv := New("", &App{Sessions: sessions})
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+	res, err := http.Get(ts.URL + "/v1/sessions?userId=u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Sessions []corectx.Session `json:"sessions"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.OK || len(out.Data.Sessions) != 1 || out.Data.Sessions[0].SessionID != "s1" {
+		t.Fatalf("unexpected sessions: %+v", out)
+	}
+}

@@ -10,11 +10,17 @@ import (
 	"time"
 
 	artifactmemory "numen/internal/adapter/artifact/memory"
+	defaultcompress "numen/internal/adapter/compression/default"
 	"numen/internal/adapter/http"
+	fakemodel "numen/internal/adapter/model/fake"
+	defaultprompt "numen/internal/adapter/prompt/default"
+	sessionmemory "numen/internal/adapter/session/memory"
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
 	filetool "numen/internal/adapter/tool/file"
+	"numen/internal/core/agent"
 	"numen/internal/core/artifact"
+	corectx "numen/internal/core/context"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
@@ -76,6 +82,21 @@ func newTestServerWithStore(t *testing.T) (*httptest.Server, artifact.Store) {
 	d.Executions = m.Executions
 	d.Artifacts = arts
 	svc := run.NewService(m.Runs, m.Traces, m.Approvals, d)
+	sessions := sessionmemory.New()
+	model := fakemodel.New()
+	loop := &agent.ConversationLoop{
+		Model:        model,
+		Prompt:       defaultprompt.New(),
+		Dispatcher:   d,
+		Sessions:     sessions,
+		Runs:         m.Runs,
+		Traces:       m.Traces,
+		Checkpoints:  defaultcompress.NewMemoryCheckpointStore(),
+		Compressor:   defaultcompress.New(),
+		Policy:       corectx.DefaultCompressionPolicy(),
+		MemoryWriter: nil,
+	}
+	rt := &agent.DefaultRuntime{Loop: loop, Runs: m.Runs, Traces: m.Traces, Sessions: sessions}
 	srv := httpapi.New("127.0.0.1:0", &httpapi.App{
 		Runs:       svc,
 		Traces:     m.Traces,
@@ -84,6 +105,8 @@ func newTestServerWithStore(t *testing.T) (*httptest.Server, artifact.Store) {
 		Artifacts:  arts,
 		Registry:   reg,
 		Mode:       "memory",
+		Sessions:   sessions,
+		Runtime:    rt,
 	})
 	ts := httptest.NewServer(srv.Handler)
 	t.Cleanup(ts.Close)

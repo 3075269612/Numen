@@ -17,4 +17,6 @@ type SessionStore interface {
 	Get(sessionID string) (Session, error)
 	AppendMessage(sessionID string, m Message) error
 	LoadMessages(sessionID string) ([]Message, error)
+	UpdateLastMessageAt(sessionID string) error
+	ListByUser(userID string) ([]Session, error)
 }

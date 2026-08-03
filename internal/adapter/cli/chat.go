@@ -1,0 +1,33 @@
+package cli
+
+import (
+	"context"
+	"errors"
+
+	"numen/internal/core/agent"
+)
+
+// Chat runs one plain-chat agent turn through the shared runtime.
+func (a *App) Chat(ctx context.Context, session, user, message, instructions string, maxModelCalls, maxToolCalls int) {
+	if a.Runtime == nil {
+		Failure("invalid", "NOT_CONFIGURED", "agent runtime not configured")
+		return
+	}
+	res, err := a.Runtime.Chat(ctx, agent.ChatInput{
+		SessionID:    session,
+		UserID:       user,
+		Content:      message,
+		Instructions: instructions,
+		Budget:       agent.IterationBudget{MaxModelCalls: maxModelCalls, MaxToolCalls: maxToolCalls},
+	})
+	if err != nil {
+		var ae *agent.Error
+		if errors.As(err, &ae) {
+			Failure("conflict", ae.Code, ae.Message)
+			return
+		}
+		Failure("invalid", "CHAT_FAILED", err.Error())
+		return
+	}
+	Success(runView(res.Run, a.Mode))
+}
