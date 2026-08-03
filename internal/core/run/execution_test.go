@@ -13,7 +13,7 @@ func TestFailureIsolationRunCompletes(t *testing.T) {
 	svc, m := newTestService(t)
 	reg := tool.NewRegistry()
 	for i := 1; i <= 5; i++ {
-		_ = reg.Register(&fakeTool{name: "echo"})
+		_ = reg.Register(&fakeTool{name: "echo" + string(rune('0'+i))})
 	}
 	_ = reg.Register(&fakeTool{name: "boom", fn: func(ctx context.Context, _ map[string]any) tool.Result {
 		panic("boom")
@@ -25,7 +25,7 @@ func TestFailureIsolationRunCompletes(t *testing.T) {
 
 	calls := []tool.Call{{ToolName: "boom"}}
 	for i := 1; i <= 5; i++ {
-		calls = append(calls, tool.Call{ToolName: "echo"})
+		calls = append(calls, tool.Call{ToolName: "echo" + string(rune('0'+i))})
 	}
 	calls = append(calls, tool.Call{ToolName: "bad"})
 

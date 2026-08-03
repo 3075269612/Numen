@@ -20,20 +20,39 @@ const (
 
 // Result is the structured outcome of a tool call.
 type Result struct {
-	Kind      string    `json:"kind"`
-	ErrorKind ErrorKind `json:"errorKind,omitempty"`
-	Code      string    `json:"code,omitempty"`
-	Message   string    `json:"message,omitempty"`
-	TraceID   string    `json:"traceId,omitempty"`
-	Data      any       `json:"data,omitempty"`
+	Kind        string       `json:"kind"`
+	Status      ResultStatus `json:"status,omitempty"`
+	ErrorKind   ErrorKind    `json:"errorKind,omitempty"`
+	Code        string       `json:"code,omitempty"`
+	Message     string       `json:"message,omitempty"`
+	TraceID     string       `json:"traceId,omitempty"`
+	Data        any          `json:"data,omitempty"`
+	Content     string       `json:"content,omitempty"`
+	ArtifactRef string       `json:"artifactRef,omitempty"`
+	StartedAt   time.Time    `json:"startedAt,omitempty"`
+	FinishedAt  time.Time    `json:"finishedAt,omitempty"`
 }
 
+// ResultStatus is the canonical tool result status exposed to models.
+type ResultStatus string
+
+const (
+	ResultSuccess ResultStatus = "SUCCESS"
+	ResultError   ResultStatus = "ERROR"
+	ResultDenied  ResultStatus = "DENIED"
+)
+
 func Success(data any) Result {
-	return Result{Kind: "success", Data: data}
+	return Result{Kind: "success", Status: ResultSuccess, Data: data}
 }
 
 func Error(kind ErrorKind, code, message string) Result {
-	return Result{Kind: "error", ErrorKind: kind, Code: code, Message: message}
+	return Result{Kind: "error", Status: ResultError, ErrorKind: kind, Code: code, Message: message}
+}
+
+// Denied returns a structured permission-denied result.
+func Denied(code, message string) Result {
+	return Result{Kind: "error", Status: ResultDenied, ErrorKind: KindDenied, Code: code, Message: message}
 }
 
 // Status is the per-call lifecycle.
@@ -71,11 +90,12 @@ type Tool interface {
 
 // Request carries one run's tool calls into the dispatcher.
 type Request struct {
-	RunID       string
-	SessionID   string
-	UserID      string
-	ToolTimeout time.Duration
-	Calls       []Call
+	RunID        string
+	SessionID    string
+	UserID       string
+	ToolTimeout  time.Duration
+	EnabledTools []string
+	Calls        []Call
 }
 
 // Response carries the completed calls with structured results.

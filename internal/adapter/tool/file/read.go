@@ -18,9 +18,26 @@ type FileReadToolHandler struct {
 	Traces run.TraceStore
 }
 
-func (h *FileReadToolHandler) Name() string { return "read_file" }
+func (h *FileReadToolHandler) Name() string { return "file_read" }
 
 func (h *FileReadToolHandler) Risk() tool.RiskLevel { return tool.RiskLow }
+
+func (h *FileReadToolHandler) Definition() tool.Definition {
+	return tool.Definition{
+		Name:        "file_read",
+		Description: "Read a text file inside the workspace sandbox.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string", "description": "Relative path inside baseDir"},
+			},
+			"required": []any{"path"},
+		},
+		RiskLevel:        tool.RiskLow,
+		Source:           tool.SourceBuiltin,
+		EnabledByDefault: true,
+	}
+}
 
 func (h *FileReadToolHandler) Run(ctx context.Context, input map[string]any) tool.Result {
 	p, _ := input["path"].(string)

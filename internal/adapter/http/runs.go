@@ -14,6 +14,7 @@ type startRequest struct {
 	UserID      string      `json:"userId"`
 	Timeout     string      `json:"timeout"`
 	ToolTimeout string      `json:"toolTimeout"`
+	EnableTools []string    `json:"enableTools,omitempty"`
 	Tools       []tool.Call `json:"tools"`
 }
 
@@ -47,27 +48,21 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.App.Registry != nil {
-			if _, ok := s.App.Registry.Get(c.ToolName); !ok {
+			def, ok := s.App.Registry.Definition(c.ToolName)
+			if !ok {
 				writeError(w, http.StatusBadRequest, "invalid", "UNKNOWN_TOOL", "unknown tool "+c.ToolName)
 				return
 			}
-		}
-		switch c.ToolName {
-		case "read_file", "write_file", "document_write":
-			p, _ := c.Input["path"].(string)
-			if p == "" {
-				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", "path is required for "+c.ToolName)
-				return
+			if c.Input == nil {
+				c.Input = map[string]any{}
 			}
-		}
-		if c.ToolName == "write_file" || c.ToolName == "document_write" {
-			if _, ok := c.Input["content"].(string); !ok {
-				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", "content is required for "+c.ToolName)
+			if err := tool.ValidateInput(def.InputSchema, c.Input); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", err.Error())
 				return
 			}
 		}
 	}
-	started, err := s.App.Runs.Start(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), rt, tt, body.Tools)
+	started, err := s.App.Runs.StartWithEnablement(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), rt, tt, body.EnableTools, body.Tools)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "START_FAILED", err.Error())
 		return

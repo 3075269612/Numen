@@ -28,6 +28,10 @@ func main() {
 		err = approvalCmd(os.Args[2:])
 	case "trace":
 		err = traceCmd(os.Args[2:])
+	case "tools":
+		err = toolsCmd(os.Args[2:])
+	case "artifact":
+		err = artifactCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	default:
@@ -41,7 +45,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|tools|artifact|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -69,10 +73,13 @@ func runStart(args []string) error {
 	timeout := fs.String("timeout", "", "run timeout")
 	toolTimeout := fs.String("tool-timeout", "", "tool timeout")
 	toolsJSON := fs.String("tools", "[]", "tools json")
+	enableToolsJSON := fs.String("enable-tools", "", "run-level enabled tool names (json array)")
 	async := fs.Bool("async", false, "return immediately without waiting")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
+	enablement := fs.String("enablement", "", "enablement config file")
+	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -95,12 +102,21 @@ func runStart(args []string) error {
 	if err := json.Unmarshal([]byte(*toolsJSON), &calls); err != nil {
 		return fmt.Errorf("invalid --tools json: %w", err)
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy(*baseDir))
+	var enabled []string
+	if *enableToolsJSON != "" {
+		if err := json.Unmarshal([]byte(*enableToolsJSON), &enabled); err != nil {
+			return fmt.Errorf("invalid --enable-tools json: %w", err)
+		}
+	}
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(*baseDir))
+	cfg.EnablementFile = *enablement
+	cfg.AllowOverwrite = *allowOverwrite
+	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
-	runID := app.Start(context.Background(), *session, *user, rt, tt, calls)
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	runID := app.StartWithTools(context.Background(), *session, *user, rt, tt, enabled, calls)
 	if runID != "" && !*async {
 		wait := 65 * time.Second
 		if rt > 0 {
@@ -126,11 +142,11 @@ func runStatus(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
 	app.Status(id)
 	return nil
 }
@@ -150,11 +166,11 @@ func runCancel(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
 	app.Cancel(id)
 	return nil
 }
@@ -174,11 +190,11 @@ func runTraces(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
 	app.RunTraces(id)
 	return nil
 }
@@ -196,11 +212,11 @@ func approvalCmd(args []string) error {
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
 	switch args[0] {
 	case "list":
 		app.ApprovalList(*status)
@@ -240,12 +256,95 @@ func traceCmd(args []string) error {
 	if id == "" {
 		return fmt.Errorf("traceId required")
 	}
-	a, err := buildApp(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
 	if err != nil {
 		return err
 	}
-	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Mode: a.stores.Mode}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
 	app.TraceGet(id)
+	return nil
+}
+
+func toolsCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("tools subcommand required: list|executions")
+	}
+	switch args[0] {
+	case "list":
+		return toolsList(args[1:])
+	case "executions":
+		return toolsExecutions(args[1:])
+	default:
+		return fmt.Errorf("unknown tools subcommand %q", args[0])
+	}
+}
+
+func toolsList(args []string) error {
+	fs := flag.NewFlagSet("tools list", flag.ContinueOnError)
+	user := fs.String("user", "", "user id")
+	session := fs.String("session", "", "session id")
+	run := fs.String("run", "", "run id")
+	enablement := fs.String("enablement", "", "enablement config file")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg.EnablementFile = *enablement
+	a, err := buildApp(cfg)
+	if err != nil {
+		return err
+	}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app.ToolsList(*user, *session, *run, nil)
+	return nil
+}
+
+func toolsExecutions(args []string) error {
+	fs := flag.NewFlagSet("tools executions", flag.ContinueOnError)
+	runID := fs.String("run", "", "run id")
+	session := fs.String("session", "", "session id")
+	toolName := fs.String("tool", "", "tool name")
+	callID := fs.String("call", "", "call id")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app.ToolsExecutions(*runID, *session, *toolName, *callID)
+	return nil
+}
+
+func artifactCmd(args []string) error {
+	if len(args) == 0 || args[0] != "get" {
+		return fmt.Errorf("usage: numen artifact get <artifactId>")
+	}
+	fs := flag.NewFlagSet("artifact get", flag.ContinueOnError)
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, pos := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	id := ""
+	if len(pos) > 0 {
+		id = pos[0]
+	}
+	if id == "" {
+		return fmt.Errorf("artifactId required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := &cli.App{Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals, Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry, Enablement: a.enablement, Mode: a.stores.Mode}
+	app.ArtifactGet(id)
 	return nil
 }
 
@@ -255,6 +354,8 @@ func serveCmd(args []string) error {
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	enablement := fs.String("enablement", "", "enablement config file")
+	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -270,16 +371,22 @@ func serveCmd(args []string) error {
 	if err := policy.Validate(); err != nil {
 		return err
 	}
-	a, err := buildApp(*storeMode, *dataDir, policy)
+	cfg := defaultAppConfig(*storeMode, *dataDir, policy)
+	cfg.EnablementFile = *enablement
+	cfg.AllowOverwrite = *allowOverwrite
+	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
 	srv := httpapi.New(*addr, &httpapi.App{
-		Runs:      a.svc,
-		Traces:    a.stores.Traces,
-		Approvals: a.stores.Approvals,
-		Mode:      a.stores.Mode,
-		Registry:  a.registry,
+		Runs:       a.svc,
+		Traces:     a.stores.Traces,
+		Approvals:  a.stores.Approvals,
+		Executions: a.executions,
+		Artifacts:  a.artifacts,
+		Registry:   a.registry,
+		Enablement: a.enablement,
+		Mode:       a.stores.Mode,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()

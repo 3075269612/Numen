@@ -20,6 +20,19 @@ func (l *localTool) Name() string { return l.name }
 
 func (l *localTool) Risk() tool.RiskLevel { return l.risk }
 
+func (l *localTool) Definition() tool.Definition {
+	risk := l.risk
+	if risk == "" {
+		risk = tool.RiskLow
+	}
+	return tool.Definition{
+		Name:        l.name,
+		Description: "test tool",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		RiskLevel:   risk,
+	}
+}
+
 func (l *localTool) Run(ctx context.Context, _ map[string]any) tool.Result {
 	if l.fn != nil {
 		return l.fn(ctx)

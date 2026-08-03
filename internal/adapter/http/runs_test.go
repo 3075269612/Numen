@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	artifactmemory "numen/internal/adapter/artifact/memory"
 	"numen/internal/adapter/http"
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
 	filetool "numen/internal/adapter/tool/file"
+	"numen/internal/core/artifact"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
@@ -24,13 +26,29 @@ func (echoTool) Name() string { return "echo" }
 
 func (echoTool) Risk() tool.RiskLevel { return tool.RiskLow }
 
+func (echoTool) Definition() tool.Definition {
+	return tool.Definition{
+		Name:        "echo",
+		Description: "echo tool",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		RiskLevel:   tool.RiskLow,
+	}
+}
+
 func (echoTool) Run(context.Context, map[string]any) tool.Result {
 	return tool.Success(map[string]any{"echo": true})
 }
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	ts, _ := newTestServerWithStore(t)
+	return ts
+}
+
+func newTestServerWithStore(t *testing.T) (*httptest.Server, artifact.Store) {
+	t.Helper()
 	m := memory.New()
+	arts := artifactmemory.NewStore()
 	policy := sandbox.DefaultPolicy(t.TempDir())
 	reg := tool.NewRegistry()
 	if err := reg.Register(echoTool{}); err != nil {
@@ -39,19 +57,37 @@ func newTestServer(t *testing.T) *httptest.Server {
 	if err := reg.Register(&filetool.FileReadToolHandler{Policy: policy, Traces: m.Traces}); err != nil {
 		t.Fatal(err)
 	}
+	if err := reg.RegisterAlias(&filetool.FileReadToolHandler{Policy: policy, Traces: m.Traces}, tool.Definition{
+		Name:        "read_file",
+		Description: "backward-compatible alias",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"},
+			},
+			"required": []any{"path"},
+		},
+		RiskLevel: tool.RiskLow,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	d := dispatcher.New(reg, m.Approvals, m.Traces)
 	d.PollInterval = time.Millisecond
+	d.Executions = m.Executions
+	d.Artifacts = arts
 	svc := run.NewService(m.Runs, m.Traces, m.Approvals, d)
 	srv := httpapi.New("127.0.0.1:0", &httpapi.App{
-		Runs:      svc,
-		Traces:    m.Traces,
-		Approvals: m.Approvals,
-		Mode:      "memory",
-		Registry:  reg,
+		Runs:       svc,
+		Traces:     m.Traces,
+		Approvals:  m.Approvals,
+		Executions: m.Executions,
+		Artifacts:  arts,
+		Registry:   reg,
+		Mode:       "memory",
 	})
 	ts := httptest.NewServer(srv.Handler)
 	t.Cleanup(ts.Close)
-	return ts
+	return ts, arts
 }
 
 func postJSON(t *testing.T, url string, body any) (*http.Response, map[string]any) {

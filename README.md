@@ -29,9 +29,14 @@ numen trace get <traceId>
 numen approval list [--status pending]
 numen approval approve <approvalId> --by <userId>
 numen approval reject <approvalId> --by <userId>
+numen tools list [--user <userId>] [--session <sessionId>] [--run <runId>] [--enablement <file>]
+numen tools executions --run <runId> [--session <sessionId>] [--tool <name>] [--call <callId>]
+numen artifact get <artifactId>
 ```
 
 `run start` 默认等待运行到达终态并输出终态结果；`--async` 立即返回运行上下文。
+`--enable-tools '<json>'` 提供 run 层工具启用列表；`--enablement <file>` 提供
+user/session/run 三层启用列表配置文件。
 在 PowerShell 中传入 JSON 时使用转义引号，例如
 `--tools '[{\"name\":\"write_file\",\"input\":{\"path\":\"out.md\",\"content\":\"hi\"}}]'`。
 
@@ -64,6 +69,45 @@ numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file] [
 | GET | `/v1/approvals?status=pending` | 查询审批项 |
 | POST | `/v1/approvals/{approvalId}/approve` | 审批通过 |
 | POST | `/v1/approvals/{approvalId}/reject` | 审批拒绝 |
+| GET | `/v1/tools` | 查询模型可见工具 schema（支持 userId/sessionId/runId/enableTools） |
+| GET | `/v1/tool-executions` | 查询工具执行记录 |
+| GET | `/v1/artifacts/{artifactId}` | 获取外置 artifact |
+
+## Unified Tool Interface
+
+所有工具通过同一套定义注册和暴露：名称、描述、JSON input schema、风险等级；系统内部
+统一走注册表、分发器与执行记录。模型可见工具列表：
+
+```text
+calculator, document_list, document_read, document_write, file_read,
+file_write, memory_recall, memory_write, note, skills_list, skills_manage,
+skills_view, todo, web_fetch
+```
+
+`read_file`/`write_file` 作为向后兼容别名仅用于分发，不进入模型可见列表。工具结果
+统一区分 `SUCCESS`、`ERROR`、`DENIED`；超过预算的结果外置为 artifact，模型只收到
+受控预览与 `artifact:<id>` 引用。工具执行记录可按 run、会话、工具名或调用标识查询。
+
+## Enablement
+
+启用列表配置文件（`--enablement` 指定）：
+
+```json
+{
+  "user": {"u1": ["calculator", "note", "file_read"]},
+  "session": {"s1": ["calculator", "file_read"]},
+  "run": {}
+}
+```
+
+三层取交集，空层不限制；被禁用工具不可见，直接调用返回结构化 `TOOL_DISABLED`。
+每次工具调用、权限判定与外置均产生 trace 并写入执行记录。
+
+## MCP (Reserved)
+
+MCP 本期只交付桥接接口与配置模型（serverId、enabled、transportType、prefix、
+toolRiskLevel），不实现 stdio/HTTP 传输；未来接入的 MCP 工具必须进入同一注册表并走
+相同权限、trace 与执行记录路径。
 
 ## File Sandbox
 

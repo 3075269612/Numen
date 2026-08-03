@@ -19,6 +19,15 @@ func (highTool) Name() string { return "high" }
 
 func (highTool) Risk() tool.RiskLevel { return tool.RiskHigh }
 
+func (highTool) Definition() tool.Definition {
+	return tool.Definition{
+		Name:        "high",
+		Description: "high risk test tool",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		RiskLevel:   tool.RiskHigh,
+	}
+}
+
 func (highTool) Run(context.Context, map[string]any) tool.Result {
 	return tool.Success(map[string]any{"ok": true})
 }

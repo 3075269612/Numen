@@ -243,9 +243,10 @@ func (s *ApprovalStore) Update(a approval.Request) error {
 
 // Stores bundles the three persistence contracts for the file mode.
 type Stores struct {
-	Runs      *RunStore
-	Traces    *TraceStore
-	Approvals *ApprovalStore
+	Runs       *RunStore
+	Traces     *TraceStore
+	Approvals  *ApprovalStore
+	Executions *ExecutionStore
 }
 
 func New(root string) (*Stores, error) {
@@ -264,7 +265,11 @@ func New(root string) (*Stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Stores{Runs: r, Traces: t, Approvals: a}, nil
+	e, err := newExecutionStore(root)
+	if err != nil {
+		return nil, err
+	}
+	return &Stores{Runs: r, Traces: t, Approvals: a, Executions: e}, nil
 }
 
 // appendLine appends one JSON record and atomically replaces the JSON Lines file.

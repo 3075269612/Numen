@@ -7,26 +7,36 @@ import (
 	"time"
 
 	"numen/internal/core/approval"
+	"numen/internal/core/artifact"
+	"numen/internal/core/permission"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
 
-// Dispatcher runs each tool call as an independent failable unit.
+// Dispatcher runs each tool call as an independent failable unit through
+// the unified registry, permission, validation, and recording pipeline.
 type Dispatcher struct {
-	Registry     *tool.Registry
-	Approvals    approval.Store
-	Traces       run.TraceStore
-	PollInterval time.Duration
-	Now          func() time.Time
+	Registry      *tool.Registry
+	Approvals     approval.Store
+	Traces        run.TraceStore
+	Executions    tool.ToolExecutionStore
+	Artifacts     artifact.Store
+	Permissions   permission.Policy
+	Enablement    *tool.Enablement
+	ContentBudget int
+	PollInterval  time.Duration
+	Now           func() time.Time
 }
 
 func New(reg *tool.Registry, approvals approval.Store, traces run.TraceStore) *Dispatcher {
 	return &Dispatcher{
-		Registry:     reg,
-		Approvals:    approvals,
-		Traces:       traces,
-		PollInterval: 25 * time.Millisecond,
-		Now:          time.Now,
+		Registry:      reg,
+		Approvals:     approvals,
+		Traces:        traces,
+		Permissions:   permission.NewDefault(),
+		ContentBudget: tool.DefaultContentBudget,
+		PollInterval:  25 * time.Millisecond,
+		Now:           time.Now,
 	}
 }
 
@@ -66,29 +76,88 @@ func (d *Dispatcher) dispatchOne(ctx context.Context, req tool.Request, call *to
 		defer cancel()
 	}
 
-	var result tool.Result
-	t, ok := d.Registry.Get(call.ToolName)
-	if !ok {
-		result = tool.Error(tool.KindInvalid, "UNKNOWN_TOOL", "unknown tool "+call.ToolName)
-	} else {
-		if call.RiskLevel == "" {
-			call.RiskLevel = t.Risk()
+	handler, ok := d.Registry.Get(call.ToolName)
+	def, hasDef := d.Registry.Definition(call.ToolName)
+	if !ok || !hasDef {
+		result := tool.Error(tool.KindInvalid, tool.CodeUnknownTool, "unknown tool "+call.ToolName)
+		d.finish(req, call, result)
+		return
+	}
+	if call.RiskLevel == "" {
+		call.RiskLevel = def.RiskLevel
+	}
+
+	enablement := d.Enablement
+	if enablement == nil {
+		enablement = &tool.Enablement{}
+	}
+	if !enablement.IsEnabled(call.ToolName, req.UserID, req.SessionID, req.RunID, req.EnabledTools) {
+		d.tracePermission(req, call, "tool_disabled", "disabled by enablement policy")
+		result := tool.Error(tool.KindInvalid, tool.CodeToolDisabled, "tool "+call.ToolName+" is disabled for this context")
+		d.finish(req, call, result)
+		return
+	}
+
+	if d.Permissions != nil {
+		dec := d.Permissions.Allowed(def)
+		if !dec.Allowed && !dec.RequiresApproval {
+			d.tracePermission(req, call, "permission_denied", dec.Reason)
+			result := tool.Denied(tool.CodePermissionDenied, "tool "+call.ToolName+" denied by permission policy: "+dec.Reason)
+			d.finish(req, call, result)
+			return
 		}
-		if tool.RequiresApproval(call.RiskLevel) {
-			if blocked := d.approvalGate(toolCtx, req, call); blocked != nil {
-				result = *blocked
-				call.Result = result
-				call.Status = statusFor(result)
-				call.EndedAt = d.now()
-				d.traceTool(req, call)
-				return
-			}
+		d.tracePermission(req, call, "permission_allowed", dec.PolicyName)
+	}
+
+	if tool.RequiresApproval(call.RiskLevel) {
+		if blocked := d.approvalGate(toolCtx, req, call); blocked != nil {
+			d.finish(req, call, *blocked)
+			return
 		}
-		result = safeRun(toolCtx, t, call.Input)
+	}
+
+	if call.Input == nil {
+		call.Input = map[string]any{}
+	}
+	if err := tool.ValidateInput(def.InputSchema, call.Input); err != nil {
+		result := tool.Error(tool.KindInvalid, tool.CodeSchemaViolation, "input does not match schema: "+err.Error())
+		d.finish(req, call, result)
+		return
+	}
+
+	result := safeRun(toolCtx, handler, call.Input)
+	d.finish(req, call, result)
+}
+
+func (d *Dispatcher) finish(req tool.Request, call *tool.Call, result tool.Result) {
+	result.StartedAt = call.StartedAt
+	result.FinishedAt = d.now()
+	raw := tool.NormalizeResultContent(result)
+	preview, external := tool.PreviewContent(raw, d.ContentBudget)
+	result.Content = preview
+	if external && d.Artifacts != nil {
+		id := fmt.Sprintf("art_%s", call.TraceID)
+		if err := d.Artifacts.Create(artifact.ToolArtifact{
+			ArtifactID:  id,
+			CallID:      call.CallID,
+			ToolName:    call.ToolName,
+			ContentType: "text/plain",
+			SizeBytes:   int64(len(raw)),
+			Content:     raw,
+			CreatedAt:   d.now(),
+		}); err != nil {
+			result = tool.Error(tool.KindToolError, "ARTIFACT_WRITE_FAILED", err.Error())
+			result.Content = "Tool execution failed: artifact write failed"
+			result.ArtifactRef = ""
+		} else {
+			result.Content = preview + "\nartifactRef: artifact:" + id
+			result.ArtifactRef = "artifact:" + id
+		}
 	}
 	call.Result = result
 	call.Status = statusFor(result)
 	call.EndedAt = d.now()
+	d.record(req, call)
 	d.traceTool(req, call)
 }
 
@@ -98,7 +167,7 @@ func (d *Dispatcher) approvalGate(ctx context.Context, req tool.Request, call *t
 		case approval.StatusApproved:
 			return nil
 		case approval.StatusRejected:
-			r := tool.Error(tool.KindDenied, "APPROVAL_REJECTED", "high-risk call rejected by approver")
+			r := tool.Denied("APPROVAL_REJECTED", "high-risk call rejected by approver")
 			r.TraceID = a.TraceID
 			return &r
 		}
@@ -131,7 +200,7 @@ func (d *Dispatcher) approvalGate(ctx context.Context, req tool.Request, call *t
 			case approval.StatusApproved:
 				return nil
 			case approval.StatusRejected:
-				r := tool.Error(tool.KindDenied, "APPROVAL_REJECTED", "high-risk call rejected by approver")
+				r := tool.Denied("APPROVAL_REJECTED", "high-risk call rejected by approver")
 				r.TraceID = cur.TraceID
 				return &r
 			}
@@ -139,13 +208,41 @@ func (d *Dispatcher) approvalGate(ctx context.Context, req tool.Request, call *t
 	}
 }
 
+func (d *Dispatcher) record(req tool.Request, call *tool.Call) {
+	if d.Executions == nil {
+		return
+	}
+	summary := call.Result.Content
+	if len(summary) > 500 {
+		summary = summary[:500]
+	}
+	_ = d.Executions.Record(tool.ToolExecutionRecord{
+		RecordID:      "rec_" + call.TraceID,
+		RunID:         req.RunID,
+		SessionID:     req.SessionID,
+		UserID:        req.UserID,
+		CallID:        call.CallID,
+		ToolName:      call.ToolName,
+		Status:        call.Result.Status,
+		Code:          call.Result.Code,
+		ResultSummary: summary,
+		ArtifactRef:   call.Result.ArtifactRef,
+		TraceID:       call.TraceID,
+		StartedAt:     call.StartedAt,
+		FinishedAt:    call.EndedAt,
+	})
+}
+
 func (d *Dispatcher) traceTool(req tool.Request, call *tool.Call) {
 	if d.Traces == nil {
 		return
 	}
-	detail := map[string]any{"tool": call.ToolName, "status": string(call.Status)}
+	detail := map[string]any{"tool": call.ToolName, "status": string(call.Status), "resultStatus": string(call.Result.Status)}
 	if call.Result.Code != "" {
 		detail["code"] = call.Result.Code
+	}
+	if call.Result.ArtifactRef != "" {
+		detail["artifactRef"] = call.Result.ArtifactRef
 	}
 	_ = d.Traces.Append(run.Trace{
 		TraceID:   call.TraceID,
@@ -155,6 +252,22 @@ func (d *Dispatcher) traceTool(req tool.Request, call *tool.Call) {
 		Kind:      "tool",
 		Action:    call.ToolName,
 		Detail:    detail,
+		Timestamp: d.now(),
+	})
+}
+
+func (d *Dispatcher) tracePermission(req tool.Request, call *tool.Call, action, reason string) {
+	if d.Traces == nil {
+		return
+	}
+	_ = d.Traces.Append(run.Trace{
+		TraceID:   run.NewTraceID(),
+		RunID:     req.RunID,
+		SessionID: req.SessionID,
+		UserID:    req.UserID,
+		Kind:      "permission",
+		Action:    action,
+		Detail:    map[string]any{"tool": call.ToolName, "callId": call.CallID, "reason": reason},
 		Timestamp: d.now(),
 	})
 }
@@ -185,13 +298,13 @@ func (d *Dispatcher) now() time.Time {
 func safeRun(ctx context.Context, t tool.Tool, input map[string]any) (res tool.Result) {
 	defer func() {
 		if r := recover(); r != nil {
-			res = tool.Error(tool.KindCrash, "TOOL_CRASH", fmt.Sprintf("tool panicked: %v", r))
+			res = tool.Error(tool.KindCrash, tool.CodeToolCrash, fmt.Sprintf("tool panicked: %v", r))
 		}
 	}()
 	res = t.Run(ctx, input)
 	switch ctx.Err() {
 	case context.DeadlineExceeded:
-		res = tool.Error(tool.KindTimeout, "TOOL_TIMEOUT", "tool exceeded timeout")
+		res = tool.Error(tool.KindTimeout, tool.CodeToolTimeout, "tool exceeded timeout")
 	case context.Canceled:
 		res = tool.Error(tool.KindTimeout, "TOOL_CANCELLED", "tool call cancelled")
 	}
@@ -199,15 +312,16 @@ func safeRun(ctx context.Context, t tool.Tool, input map[string]any) (res tool.R
 }
 
 func statusFor(r tool.Result) tool.Status {
+	switch r.Status {
+	case tool.ResultSuccess:
+		return tool.CallSucceeded
+	case tool.ResultDenied:
+		return tool.CallFailed
+	}
 	switch r.ErrorKind {
 	case tool.KindTimeout:
 		return tool.CallTimedOut
-	case tool.KindDenied, tool.KindCrash, tool.KindInvalid, tool.KindToolError, tool.KindNotFound, tool.KindConflict:
-		return tool.CallFailed
 	default:
-		if r.Kind == "success" {
-			return tool.CallSucceeded
-		}
 		return tool.CallFailed
 	}
 }

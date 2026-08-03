@@ -18,9 +18,27 @@ type FileWriteToolHandler struct {
 	Traces run.TraceStore
 }
 
-func (h *FileWriteToolHandler) Name() string { return "write_file" }
+func (h *FileWriteToolHandler) Name() string { return "file_write" }
 
 func (h *FileWriteToolHandler) Risk() tool.RiskLevel { return tool.RiskMedium }
+
+func (h *FileWriteToolHandler) Definition() tool.Definition {
+	return tool.Definition{
+		Name:        "file_write",
+		Description: "Write a text file inside the workspace sandbox.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path":    map[string]any{"type": "string", "description": "Relative path inside baseDir"},
+				"content": map[string]any{"type": "string", "description": "UTF-8 text content"},
+			},
+			"required": []any{"path", "content"},
+		},
+		RiskLevel:        tool.RiskMedium,
+		Source:           tool.SourceBuiltin,
+		EnabledByDefault: true,
+	}
+}
 
 func (h *FileWriteToolHandler) Run(ctx context.Context, input map[string]any) tool.Result {
 	return h.run(ctx, input)

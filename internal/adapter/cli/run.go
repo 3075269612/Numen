@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"numen/internal/core/approval"
+	"numen/internal/core/artifact"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -12,6 +13,7 @@ import (
 // RunService is the CLI-facing lifecycle contract.
 type RunService interface {
 	Start(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, calls []tool.Call) (run.Run, error)
+	StartWithEnablement(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (run.Run, error)
 	Status(id run.ID) (run.Run, error)
 	Cancel(id run.ID) (run.Run, error)
 	List() ([]run.Run, error)
@@ -19,14 +21,23 @@ type RunService interface {
 
 // App bundles the stores needed by CLI commands.
 type App struct {
-	Runs      RunService
-	Traces    run.TraceStore
-	Approvals approval.Store
-	Mode      string
+	Runs       RunService
+	Traces     run.TraceStore
+	Approvals  approval.Store
+	Executions tool.ToolExecutionStore
+	Artifacts  artifact.Store
+	Registry   *tool.Registry
+	Enablement *tool.Enablement
+	Mode       string
 }
 
 func (a *App) Start(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, calls []tool.Call) string {
-	r, err := a.Runs.Start(ctx, run.SessionID(session), run.UserID(user), runTimeout, toolTimeout, calls)
+	return a.StartWithTools(ctx, session, user, runTimeout, toolTimeout, nil, calls)
+}
+
+// StartWithTools starts a run with a run-level tool enablement list.
+func (a *App) StartWithTools(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) string {
+	r, err := a.Runs.StartWithEnablement(ctx, run.SessionID(session), run.UserID(user), runTimeout, toolTimeout, enabledTools, calls)
 	if err != nil {
 		Failure("invalid", "START_FAILED", err.Error())
 		return ""

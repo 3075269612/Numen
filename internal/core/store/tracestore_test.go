@@ -31,6 +31,20 @@ func TestTraceCompleteness(t *testing.T) {
 	if err := reg.Register(&filetool.FileReadToolHandler{Policy: policy, Traces: m.Traces}); err != nil {
 		t.Fatal(err)
 	}
+	if err := reg.RegisterAlias(&filetool.FileReadToolHandler{Policy: policy, Traces: m.Traces}, tool.Definition{
+		Name:        "read_file",
+		Description: "backward-compatible alias",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"},
+			},
+			"required": []any{"path"},
+		},
+		RiskLevel: tool.RiskLow,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := reg.Register(&filetool.DocumentWriteToolHandler{Policy: policy, Traces: m.Traces}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +53,7 @@ func TestTraceCompleteness(t *testing.T) {
 	svc := run.NewService(m.Runs, m.Traces, m.Approvals, d)
 
 	r, err := svc.Start(context.Background(), "s1", "u1", 0, 5*time.Second, []tool.Call{
-		{ToolName: "read_file", Input: map[string]any{"path": "notes/a.txt"}},
+		{ToolName: "file_read", Input: map[string]any{"path": "notes/a.txt"}},
 		{ToolName: "document_write", Input: map[string]any{"path": "doc.md", "content": "# doc"}},
 	})
 	if err != nil {

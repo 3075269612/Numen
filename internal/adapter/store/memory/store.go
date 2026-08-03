@@ -176,15 +176,17 @@ func (s *ApprovalStore) Update(a approval.Request) error {
 
 // Stores bundles the three persistence contracts for the memory mode.
 type Stores struct {
-	Runs      *RunStore
-	Traces    *TraceStore
-	Approvals *ApprovalStore
+	Runs       *RunStore
+	Traces     *TraceStore
+	Approvals  *ApprovalStore
+	Executions *ExecutionStore
 }
 
 func New() *Stores {
 	return &Stores{
-		Runs:      NewRunStore(),
-		Traces:    NewTraceStore(),
-		Approvals: NewApprovalStore(),
+		Runs:       NewRunStore(),
+		Traces:     NewTraceStore(),
+		Approvals:  NewApprovalStore(),
+		Executions: NewExecutionStore(),
 	}
 }

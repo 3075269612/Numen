@@ -21,6 +21,19 @@ func (f *fakeTool) Name() string { return f.name }
 
 func (f *fakeTool) Risk() tool.RiskLevel { return f.risk }
 
+func (f *fakeTool) Definition() tool.Definition {
+	risk := f.risk
+	if risk == "" {
+		risk = tool.RiskLow
+	}
+	return tool.Definition{
+		Name:        f.name,
+		Description: "fake tool",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		RiskLevel:   risk,
+	}
+}
+
 func (f *fakeTool) Run(ctx context.Context, input map[string]any) tool.Result {
 	if f.fn != nil {
 		return f.fn(ctx, input)

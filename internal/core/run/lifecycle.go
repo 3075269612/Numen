@@ -56,6 +56,11 @@ func NewService(runs RunStore, traces TraceStore, approvals approval.Store, d to
 
 // Start creates a run with full context and executes it asynchronously.
 func (s *Service) Start(ctx context.Context, session SessionID, user UserID, runTimeout, toolTimeout time.Duration, calls []tool.Call) (Run, error) {
+	return s.StartWithEnablement(ctx, session, user, runTimeout, toolTimeout, nil, calls)
+}
+
+// StartWithEnablement creates a run with a run-level tool enablement list.
+func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, user UserID, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (Run, error) {
 	if session == "" || user == "" {
 		return Run{}, fmt.Errorf("sessionId and userId required")
 	}
@@ -84,11 +89,11 @@ func (s *Service) Start(ctx context.Context, session SessionID, user UserID, run
 		return Run{}, err
 	}
 	s.trace(r, "lifecycle", "run_started", nil)
-	go s.execute(context.WithoutCancel(ctx), r, rt, tt)
+	go s.execute(context.WithoutCancel(ctx), r, rt, tt, enabledTools)
 	return r, nil
 }
 
-func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration) {
+func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enabledTools []string) {
 	runCtx, cancel := context.WithTimeout(ctx, rt)
 	s.mu.Lock()
 	s.cancels[r.RunID] = cancel
@@ -127,11 +132,12 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration) {
 	}()
 
 	resp := s.Dispatcher.Dispatch(runCtx, tool.Request{
-		RunID:       string(r.RunID),
-		SessionID:   string(r.SessionID),
-		UserID:      string(r.UserID),
-		ToolTimeout: tt,
-		Calls:       r.ToolCalls,
+		RunID:        string(r.RunID),
+		SessionID:    string(r.SessionID),
+		UserID:       string(r.UserID),
+		ToolTimeout:  tt,
+		EnabledTools: enabledTools,
+		Calls:        r.ToolCalls,
 	})
 	r.ToolCalls = resp.Calls
 	r.EndedAt = s.Now()
