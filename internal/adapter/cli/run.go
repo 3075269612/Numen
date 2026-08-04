@@ -71,8 +71,21 @@ func (a *App) StartWithTools(ctx context.Context, session, user string, runTimeo
 // StartWithToolsAndRole starts a run with the full identity triple.
 func (a *App) StartWithToolsAndRole(ctx context.Context, session, user, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) string {
 	if a.Sessions != nil {
-		if _, err := a.Sessions.Get(session); err != nil {
-			_ = a.Sessions.Create(corectx.Session{SessionID: session, UserID: user, CreatedAt: time.Now()})
+		cur, err := a.Sessions.Get(session)
+		switch {
+		case err == nil:
+			if cur.UserID != user {
+				Failure("denied", "SESSION_OWNERSHIP", "session does not belong to request user")
+				return ""
+			}
+		case errors.Is(err, corectx.ErrNotFound):
+			if cerr := a.Sessions.Create(corectx.Session{SessionID: session, UserID: user, CreatedAt: time.Now()}); cerr != nil {
+				Failure("invalid", "SESSION_CREATE_FAILED", cerr.Error())
+				return ""
+			}
+		default:
+			Failure("invalid", "SESSION_LOOKUP_FAILED", err.Error())
+			return ""
 		}
 	}
 	r, err := a.Runs.StartWithIdentity(ctx, run.SessionID(session), run.UserID(user), role, runTimeout, toolTimeout, enabledTools, calls)
