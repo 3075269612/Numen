@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	corectx "numen/internal/core/context"
+	"numen/internal/core/governance"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -13,6 +15,7 @@ import (
 type startRequest struct {
 	SessionID   string      `json:"sessionId"`
 	UserID      string      `json:"userId"`
+	RoleID      string      `json:"roleId"`
 	Timeout     string      `json:"timeout"`
 	ToolTimeout string      `json:"toolTimeout"`
 	EnableTools []string    `json:"enableTools,omitempty"`
@@ -27,6 +30,15 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.SessionID == "" || body.UserID == "" {
 		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required", "", body.SessionID)
+		return
+	}
+	if body.RoleID == "" {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", "roleId required", "", body.SessionID)
+		return
+	}
+	id := governance.Identity{UserID: body.UserID, SessionID: body.SessionID, RoleID: body.RoleID}
+	if err := id.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", err.Error(), "", body.SessionID)
 		return
 	}
 	var rt, tt time.Duration
@@ -64,11 +76,20 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.App.Sessions != nil {
-		if _, err := s.App.Sessions.Get(body.SessionID); err != nil {
+		cur, err := s.App.Sessions.Get(body.SessionID)
+		if err == nil {
+			if cur.UserID != body.UserID {
+				writeError(w, http.StatusForbidden, "denied", "IDENTITY_BOUNDARY", "session does not belong to request user", "", body.SessionID)
+				return
+			}
+		} else if errors.Is(err, corectx.ErrNotFound) {
 			_ = s.App.Sessions.Create(corectx.Session{SessionID: body.SessionID, UserID: body.UserID, CreatedAt: time.Now()})
+		} else {
+			writeError(w, http.StatusInternalServerError, "tool_error", "SESSION_CHECK_FAILED", err.Error(), "", body.SessionID)
+			return
 		}
 	}
-	started, err := s.App.Runs.StartWithEnablement(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), rt, tt, body.EnableTools, body.Tools)
+	started, err := s.App.Runs.StartWithIdentity(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), body.RoleID, rt, tt, body.EnableTools, body.Tools)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "START_FAILED", err.Error(), "", body.SessionID)
 		return
@@ -77,11 +98,19 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		"runId":     started.RunID,
 		"sessionId": started.SessionID,
 		"userId":    started.UserID,
+		"roleId":    started.RoleID,
 		"status":    started.Status,
 	})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsRun(w, r, id, run.ID(r.PathValue("runId"))) {
+		return
+	}
 	cur, err := s.App.Runs.Status(run.ID(r.PathValue("runId")))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error(), r.PathValue("runId"))
@@ -91,6 +120,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsRun(w, r, id, run.ID(r.PathValue("runId"))) {
+		return
+	}
 	if s.App.Runtime != nil {
 		if err := s.App.Runtime.Cancel(run.ID(r.PathValue("runId"))); err == nil {
 			cur, gerr := s.App.Runs.Status(run.ID(r.PathValue("runId")))
@@ -109,6 +145,13 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsRun(w, r, id, run.ID(r.PathValue("runId"))) {
+		return
+	}
 	if s.App.Runtime != nil {
 		if err := s.App.Runtime.Interrupt(run.ID(r.PathValue("runId"))); err == nil {
 			cur, gerr := s.App.Runs.Status(run.ID(r.PathValue("runId")))
@@ -135,6 +178,13 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "invalid", "NOT_CONFIGURED", "agent runtime not configured")
 		return
 	}
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsRun(w, r, id, run.ID(r.PathValue("runId"))) {
+		return
+	}
 	var body resumeRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	res, err := s.App.Runtime.Resume(r.Context(), run.ID(r.PathValue("runId")), body.Instructions)
@@ -154,6 +204,7 @@ func runView(r run.Run, mode string) map[string]any {
 		"runId":            r.RunID,
 		"sessionId":        r.SessionID,
 		"userId":           r.UserID,
+		"roleId":           r.RoleID,
 		"status":           r.Status,
 		"startedAt":        r.StartedAt,
 		"endedAt":          r.EndedAt,

@@ -32,6 +32,7 @@ func TestToolExecutionsEndpointAfterRun(t *testing.T) {
 	resp, out := postJSON(t, ts.URL+"/v1/runs", map[string]any{
 		"sessionId": "s1",
 		"userId":    "u1",
+		"roleId":    "default",
 		"tools":     []map[string]any{{"name": "echo", "input": map[string]any{}}},
 	})
 	if resp.StatusCode != http.StatusCreated {
@@ -39,7 +40,7 @@ func TestToolExecutionsEndpointAfterRun(t *testing.T) {
 	}
 	runID := out["data"].(map[string]any)["runId"].(string)
 	waitForRun(t, ts, runID)
-	execResp, err := http.Get(ts.URL + "/v1/tool-executions?runId=" + runID)
+	execResp, err := http.Get(ts.URL + "/v1/tool-executions?runId=" + runID + "&userId=u1&sessionId=s1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +62,9 @@ func TestArtifactEndpoint(t *testing.T) {
 		ArtifactID:  "art_http_1",
 		CallID:      "c1",
 		ToolName:    "file_read",
+		UserID:      "u1",
+		SessionID:   "s1",
+		RoleID:      "assistant",
 		ContentType: "text/plain",
 		SizeBytes:   5,
 		Content:     "hello",
@@ -68,7 +72,7 @@ func TestArtifactEndpoint(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Get(ts.URL + "/v1/artifacts/art_http_1")
+	resp, err := http.Get(ts.URL + "/v1/artifacts/art_http_1?userId=u1&sessionId=s1&roleId=assistant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +90,7 @@ func waitForRun(t *testing.T, ts *httptest.Server, runID string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(ts.URL + "/v1/runs/" + runID)
+		resp, err := http.Get(ts.URL + "/v1/runs/" + runID + "?userId=u1&sessionId=s1&roleId=default")
 		if err != nil {
 			t.Fatal(err)
 		}

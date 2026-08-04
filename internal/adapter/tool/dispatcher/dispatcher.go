@@ -9,6 +9,7 @@ import (
 
 	"numen/internal/core/approval"
 	"numen/internal/core/artifact"
+	"numen/internal/core/governance"
 	"numen/internal/core/permission"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
@@ -26,6 +27,9 @@ type Dispatcher struct {
 	Enablement    *tool.Enablement
 	ContentBudget int
 	PollInterval  time.Duration
+	ApprovalTimeout time.Duration
+	Approvers       []string
+	Audit           *governance.AuditGate
 	Now           func() time.Time
 }
 
@@ -37,6 +41,8 @@ func New(reg *tool.Registry, approvals approval.Store, traces run.TraceStore) *D
 		Permissions:   permission.NewDefault(),
 		ContentBudget: tool.DefaultContentBudget,
 		PollInterval:  25 * time.Millisecond,
+		ApprovalTimeout: 5 * time.Minute,
+		Approvers:       []string{"admin"},
 		Now:           time.Now,
 	}
 }
@@ -69,6 +75,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req tool.Request) tool.Respon
 
 func (d *Dispatcher) dispatchOne(ctx context.Context, req tool.Request, call *tool.Call) error {
 	call.RunID = req.RunID
+	call.RoleID = req.RoleID
 	call.Status = tool.CallRunning
 	call.StartedAt = d.now()
 	call.TraceID = run.NewTraceID()
@@ -82,6 +89,7 @@ func (d *Dispatcher) dispatchOne(ctx context.Context, req tool.Request, call *to
 		RunID:     req.RunID,
 		SessionID: req.SessionID,
 		UserID:    req.UserID,
+		RoleID:    req.RoleID,
 	})
 	if req.ToolTimeout > 0 {
 		var cancel context.CancelFunc
@@ -104,7 +112,7 @@ func (d *Dispatcher) dispatchOne(ctx context.Context, req tool.Request, call *to
 		enablement = &tool.Enablement{}
 	}
 	if !enablement.IsEnabled(call.ToolName, req.UserID, req.SessionID, req.RunID, req.EnabledTools) {
-		if err := d.tracePermission(req, call, "tool_disabled", "disabled by enablement policy"); err != nil {
+		if err := d.tracePermission(req, call, "tool_disabled", "disabled by enablement policy", call.RiskLevel); err != nil {
 			return err
 		}
 		result := tool.Error(tool.KindInvalid, tool.CodeToolDisabled, "tool "+call.ToolName+" is disabled for this context")
@@ -112,22 +120,25 @@ func (d *Dispatcher) dispatchOne(ctx context.Context, req tool.Request, call *to
 	}
 
 	if d.Permissions != nil {
-		dec := d.Permissions.Allowed(def)
+		var dec permission.Decision
+		if cp, ok := d.Permissions.(permission.ContextPolicy); ok {
+			dec = cp.AllowedIn(def, req.UserID, req.SessionID, req.RunID)
+		} else {
+			dec = d.Permissions.Allowed(def)
+		}
 		if !dec.Allowed && !dec.RequiresApproval {
-			if err := d.tracePermission(req, call, "permission_denied", dec.Reason); err != nil {
+			if err := d.tracePermission(req, call, "permission_denied", dec.Reason, dec.RiskLevel); err != nil {
 				return err
 			}
 			result := tool.Denied(tool.CodePermissionDenied, "tool "+call.ToolName+" denied by permission policy: "+dec.Reason)
 			return d.finish(req, call, result)
 		}
-		if err := d.tracePermission(req, call, "permission_allowed", dec.PolicyName); err != nil {
+		if !dec.Allowed && dec.RequiresApproval {
+			if blocked := d.approvalGate(toolCtx, req, call); blocked != nil {
+				return d.finish(req, call, *blocked)
+			}
+		} else if err := d.tracePermission(req, call, "permission_allowed", dec.PolicyName, dec.RiskLevel); err != nil {
 			return err
-		}
-	}
-
-	if tool.RequiresApproval(call.RiskLevel) {
-		if blocked := d.approvalGate(toolCtx, req, call); blocked != nil {
-			return d.finish(req, call, *blocked)
 		}
 	}
 
@@ -155,6 +166,9 @@ func (d *Dispatcher) finish(req tool.Request, call *tool.Call, result tool.Resul
 			ArtifactID:  id,
 			CallID:      call.CallID,
 			ToolName:    call.ToolName,
+			UserID:      req.UserID,
+			SessionID:   req.SessionID,
+			RoleID:      req.RoleID,
 			ContentType: "text/plain",
 			SizeBytes:   int64(len(raw)),
 			Content:     raw,
@@ -193,23 +207,47 @@ func (d *Dispatcher) approvalGate(ctx context.Context, req tool.Request, call *t
 		}
 	}
 	a := approval.Request{
-		ApprovalID: approval.NewID(),
-		RunID:      req.RunID,
-		CallID:     call.CallID,
-		UserID:     req.UserID,
-		RiskLevel:  string(call.RiskLevel),
-		Status:     approval.StatusPending,
-		TraceID:    call.TraceID,
+		ApprovalID:  approval.NewID(),
+		RunID:       req.RunID,
+		SessionID:   req.SessionID,
+		RoleID:      req.RoleID,
+		CallID:      call.CallID,
+		UserID:      req.UserID,
+		RiskLevel:   string(call.RiskLevel),
+		GateEnabled: true,
+		Approvers:   d.Approvers,
+		Status:      approval.StatusPending,
+		TraceID:     call.TraceID,
 	}
 	_ = d.Approvals.Create(a)
-	d.traceApproval(req, call, "approval_pending", a.ApprovalID)
+	if err := d.traceApproval(req, call, "approval_pending", a.ApprovalID); err != nil {
+		r := tool.Denied("APPROVAL_AUDIT_FAILED", "approval audit write failed")
+		return &r
+	}
 
 	ticker := time.NewTicker(d.PollInterval)
 	defer ticker.Stop()
+	timeout := d.ApprovalTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	var elapsed <-chan time.Time
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	elapsed = timer.C
 	for {
 		select {
 		case <-ctx.Done():
 			r := tool.Error(tool.KindTimeout, "APPROVAL_TIMEOUT", "approval not decided before timeout")
+			return &r
+		case <-elapsed:
+			if cur, err := d.Approvals.Get(a.ApprovalID); err == nil && cur.Status == approval.StatusPending {
+				cur.Status = approval.StatusDenied
+				cur.DecidedAt = d.now()
+				_ = d.Approvals.Update(cur)
+			}
+			_ = d.traceApproval(req, call, "approval_timeout", a.ApprovalID)
+			r := tool.Denied("APPROVAL_TIMEOUT", "approval not decided before timeout")
 			return &r
 		case <-ticker.C:
 			cur, err := d.Approvals.Get(a.ApprovalID)
@@ -247,6 +285,7 @@ func (d *Dispatcher) record(req tool.Request, call *tool.Call) error {
 		RunID:               req.RunID,
 		SessionID:           req.SessionID,
 		UserID:              req.UserID,
+		RoleID:              req.RoleID,
 		CallID:              call.CallID,
 		ToolName:            call.ToolName,
 		Status:              recordStatus(call),
@@ -288,6 +327,7 @@ func (d *Dispatcher) traceTool(req tool.Request, call *tool.Call) error {
 		RunID:     req.RunID,
 		SessionID: req.SessionID,
 		UserID:    req.UserID,
+		RoleID:    req.RoleID,
 		Step:      -1,
 		EventType: eventType,
 		Payload:   detail,
@@ -307,6 +347,7 @@ func (d *Dispatcher) traceToolEvent(req tool.Request, call *tool.Call, eventType
 		RunID:     req.RunID,
 		SessionID: req.SessionID,
 		UserID:    req.UserID,
+		RoleID:    req.RoleID,
 		Step:      -1,
 		EventType: eventType,
 		Payload:   detail,
@@ -317,7 +358,7 @@ func (d *Dispatcher) traceToolEvent(req tool.Request, call *tool.Call, eventType
 	})
 }
 
-func (d *Dispatcher) tracePermission(req tool.Request, call *tool.Call, action, reason string) error {
+func (d *Dispatcher) tracePermission(req tool.Request, call *tool.Call, action, reason string, riskLevel tool.RiskLevel) error {
 	if d.Traces == nil {
 		return nil
 	}
@@ -325,30 +366,41 @@ func (d *Dispatcher) tracePermission(req tool.Request, call *tool.Call, action, 
 	if action == "permission_allowed" {
 		eventType = ""
 	}
+	payload := map[string]any{"tool": call.ToolName, "callId": call.CallID, "reason": reason}
+	if riskLevel != "" {
+		payload["riskLevel"] = string(riskLevel)
+	}
 	return d.Traces.Append(run.Trace{
 		TraceID:   run.NewTraceID(),
 		RunID:     req.RunID,
 		SessionID: req.SessionID,
 		UserID:    req.UserID,
+		RoleID:    req.RoleID,
 		Step:      -1,
 		EventType: eventType,
-		Payload:   map[string]any{"tool": call.ToolName, "callId": call.CallID, "reason": reason},
+		Payload:   payload,
 		Kind:      "permission",
 		Action:    action,
-		Detail:    map[string]any{"tool": call.ToolName, "callId": call.CallID, "reason": reason},
+		Detail:    payload,
 		Timestamp: d.now(),
 	})
 }
 
-func (d *Dispatcher) traceApproval(req tool.Request, call *tool.Call, action, approvalID string) {
+func (d *Dispatcher) traceApproval(req tool.Request, call *tool.Call, action, approvalID string) error {
 	if d.Traces == nil {
-		return
+		return nil
 	}
-	_ = d.Traces.Append(run.Trace{
+	eventType := run.EventApprovalRequested
+	if action != "approval_pending" {
+		eventType = run.EventApprovalDecided
+	}
+	return d.Traces.Append(run.Trace{
 		TraceID:   run.NewTraceID(),
 		RunID:     req.RunID,
 		SessionID: req.SessionID,
 		UserID:    req.UserID,
+		RoleID:    req.RoleID,
+		EventType: eventType,
 		Kind:      "approval",
 		Action:    action,
 		Detail:    map[string]any{"approvalId": approvalID, "callId": call.CallID},

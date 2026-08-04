@@ -86,3 +86,42 @@ func TestHardlinkInsideBaseStaysWithinSandbox(t *testing.T) {
 		t.Fatal("hardlink target should remain within base")
 	}
 }
+
+func TestResolveRejectsAncestorSymlinkEscape(t *testing.T) {
+	base := t.TempDir()
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, "link")); err != nil {
+		t.Skip("symlink creation not permitted")
+	}
+	if _, err := sandbox.Resolve(base, "link/sub/new.txt"); err == nil {
+		t.Fatal("ancestor symlink escape accepted")
+	}
+}
+
+func TestResolveAllowsInsideSymlink(t *testing.T) {
+	base := t.TempDir()
+	inside := filepath.Join(base, "inside")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(inside, filepath.Join(base, "link")); err != nil {
+		t.Skip("symlink creation not permitted")
+	}
+	if _, err := sandbox.Resolve(base, "link/file.txt"); err != nil {
+		t.Fatalf("inside symlink rejected: %v", err)
+	}
+}
+
+func TestResolveCreateCreatesParent(t *testing.T) {
+	base := t.TempDir()
+	target, err := sandbox.ResolveCreate(base, "nested/file.txt")
+	if err != nil {
+		t.Fatalf("ResolveCreate failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(target)); err != nil {
+		t.Fatalf("parent not created: %v", err)
+	}
+}

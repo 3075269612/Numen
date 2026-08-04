@@ -11,6 +11,7 @@ import (
 type ChatInput struct {
 	SessionID    string
 	UserID       string
+	RoleID       string
 	Content      string
 	Instructions string
 	EnabledTools []string

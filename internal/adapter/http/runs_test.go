@@ -134,6 +134,7 @@ func TestStartValidRun(t *testing.T) {
 	resp, out := postJSON(t, ts.URL+"/v1/runs", map[string]any{
 		"sessionId": "s1",
 		"userId":    "u1",
+		"roleId":    "default",
 		"tools":     []map[string]any{{"name": "echo", "input": map[string]any{}}},
 	})
 	if resp.StatusCode != http.StatusCreated || out["ok"] != true {
@@ -150,6 +151,7 @@ func TestStartUnknownToolRejected(t *testing.T) {
 	resp, out := postJSON(t, ts.URL+"/v1/runs", map[string]any{
 		"sessionId": "s1",
 		"userId":    "u1",
+		"roleId":    "default",
 		"tools":     []map[string]any{{"name": "nope", "input": map[string]any{}}},
 	})
 	if resp.StatusCode != http.StatusBadRequest {
@@ -166,6 +168,7 @@ func TestStartInvalidToolInputRejected(t *testing.T) {
 	resp, out := postJSON(t, ts.URL+"/v1/runs", map[string]any{
 		"sessionId": "s1",
 		"userId":    "u1",
+		"roleId":    "default",
 		"tools":     []map[string]any{{"name": "read_file", "input": map[string]any{}}},
 	})
 	if resp.StatusCode != http.StatusBadRequest {

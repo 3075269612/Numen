@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"numen/internal/core/governance"
+	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
 
@@ -34,6 +36,16 @@ func (s *Server) handleToolExecutions(w http.ResponseWriter, r *http.Request) {
 	sessionID := q.Get("sessionId")
 	toolName := q.Get("tool")
 	callID := q.Get("callId")
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if runID != "" && !s.ownsRun(w, r, id, run.ID(runID)) {
+		return
+	}
+	if sessionID != "" && !s.ownsSession(w, r, id, sessionID) {
+		return
+	}
 	execQuery, err := toolExecQuery(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "PAGINATION_INVALID", err.Error())
@@ -46,19 +58,23 @@ func (s *Server) handleToolExecutions(w http.ResponseWriter, r *http.Request) {
 		rec, err = s.App.Executions.FindByCall(callID)
 		if err == nil {
 			records = []tool.ToolExecutionRecord{rec}
+			records = filterRecords(records, id, "", "")
 		}
 	case runID != "":
 		records, err = s.App.Executions.FindByRun(runID)
 		if err == nil {
-			records = filterRecords(records, sessionID, toolName)
+			records = filterRecords(records, id, sessionID, toolName)
 		}
 	case sessionID != "":
 		records, err = s.App.Executions.FindBySession(sessionID)
 		if err == nil {
-			records = filterRecords(records, "", toolName)
+			records = filterRecords(records, id, "", toolName)
 		}
 	case toolName != "":
 		records, err = s.App.Executions.FindByTool(toolName)
+		if err == nil {
+			records = filterRecords(records, id, "", "")
+		}
 	default:
 		writeError(w, http.StatusBadRequest, "invalid", "FILTER_REQUIRED", "runId, sessionId, tool, or callId required")
 		return
@@ -71,9 +87,12 @@ func (s *Server) handleToolExecutions(w http.ResponseWriter, r *http.Request) {
 	writeSuccess(w, http.StatusOK, map[string]any{"records": page.Items, "page": page.Page, "pageSize": page.PageSize, "total": page.Total})
 }
 
-func filterRecords(records []tool.ToolExecutionRecord, sessionID, toolName string) []tool.ToolExecutionRecord {
+func filterRecords(records []tool.ToolExecutionRecord, id governance.Identity, sessionID, toolName string) []tool.ToolExecutionRecord {
 	out := make([]tool.ToolExecutionRecord, 0, len(records))
 	for _, r := range records {
+		if r.UserID != id.UserID || normRole(r.RoleID) != id.RoleID {
+			continue
+		}
 		if sessionID != "" && r.SessionID != sessionID {
 			continue
 		}

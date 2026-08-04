@@ -11,7 +11,7 @@ import (
 
 func TestChatStreamEmitsStartAndDone(t *testing.T) {
 	ts, _ := newChatTestServer(t)
-	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "content": "hello"})
+	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello"})
 	resp, err := http.Post(ts.URL+"/v1/chat/stream", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestChatStreamEmitsStartAndDone(t *testing.T) {
 
 func TestChatStreamEmitsTraceAndDoneUsage(t *testing.T) {
 	ts, _ := newChatTestServer(t)
-	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "content": "hello"})
+	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello"})
 	resp, err := http.Post(ts.URL+"/v1/chat/stream", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

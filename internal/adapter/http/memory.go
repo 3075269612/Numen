@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"numen/internal/core/governance"
 	"numen/internal/core/memory"
 )
 
@@ -14,10 +15,17 @@ func (s *Server) handleMemoriesSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	id, ok := s.requireUserRoleIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsSession(w, r, id, id.SessionID) {
+		return
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	res, err := s.App.Memories.Search(memory.MemorySearchQuery{
-		UserID:   q.Get("userId"),
-		RoleID:   q.Get("role"),
+		UserID:   id.UserID,
+		RoleID:   id.RoleID,
 		Category: memory.MemoryCategory(q.Get("category")),
 		Query:    q.Get("query"),
 		Limit:    limit,
@@ -59,8 +67,20 @@ func (s *Server) handleMemoryWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "SOURCE_TRACE_MISSING", "sourceTraceId required")
 		return
 	}
+	if body.RoleID == "" || body.SourceSessionID == "" {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", "roleId and sourceSessionId required")
+		return
+	}
+	id := governance.Identity{UserID: body.UserID, SessionID: body.SourceSessionID, RoleID: body.RoleID}
+	if err := id.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", err.Error())
+		return
+	}
+	if !s.ownsSession(w, r, id, id.SessionID) {
+		return
+	}
 	res, err := s.App.Memories.Write(memory.MemoryWriteRequest{
-		UserID: body.UserID, RoleID: body.RoleID, Category: cat, Scope: memory.ScopeRole,
+		UserID: id.UserID, RoleID: id.RoleID, Category: cat, Scope: memory.ScopeRole,
 		Content: body.Content, SourceSessionID: body.SourceSessionID, SourceMessageID: body.SourceMessageID,
 		SourceTraceID: body.SourceTraceID, Confidence: body.Confidence,
 	})
@@ -79,7 +99,14 @@ func (s *Server) handleMemoryArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	entry, err := s.App.Memories.Archive(q.Get("userId"), r.PathValue("memoryId"))
+	id, ok := s.requireUserRoleIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsSession(w, r, id, id.SessionID) {
+		return
+	}
+	entry, err := s.App.Memories.Archive(id.UserID, r.PathValue("memoryId"))
 	if err != nil {
 		s.trace("memory", "memory_archive_failed", map[string]any{"userId": q.Get("userId"), "memoryId": r.PathValue("memoryId"), "error": err.Error()})
 		writeError(w, http.StatusNotFound, "not_found", "MEMORY_NOT_FOUND", err.Error())

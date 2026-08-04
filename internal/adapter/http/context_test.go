@@ -21,7 +21,7 @@ func TestSessionEndpoints(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler)
 	defer ts.Close()
 
-	res, err := http.Get(ts.URL + "/v1/sessions/s1")
+	res, err := http.Get(ts.URL + "/v1/sessions/s1?userId=u1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestSessionEndpoints(t *testing.T) {
 
 	msg := corectx.Message{ID: "m1", Role: corectx.RoleUser, Content: "hello", CreatedAt: time.Now()}
 	body, _ := json.Marshal(msg)
-	res, err = http.Post(ts.URL+"/v1/sessions/s1/messages", "application/json", bytes.NewReader(body))
+	res, err = http.Post(ts.URL+"/v1/sessions/s1/messages?userId=u1&roleId=default", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestSessionEndpoints(t *testing.T) {
 		t.Fatalf("append status: %d", res.StatusCode)
 	}
 
-	res, err = http.Get(ts.URL + "/v1/sessions/s1/messages")
+	res, err = http.Get(ts.URL + "/v1/sessions/s1/messages?userId=u1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestSessionListByUser(t *testing.T) {
 	srv := New("", &App{Sessions: sessions})
 	ts := httptest.NewServer(srv.Handler)
 	defer ts.Close()
-	res, err := http.Get(ts.URL + "/v1/sessions?userId=u1")
+	res, err := http.Get(ts.URL + "/v1/sessions?userId=u1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ type RunContext struct {
 	RunID     string
 	SessionID string
 	UserID    string
+	RoleID    string
 }
 
 type runContextKey struct{}

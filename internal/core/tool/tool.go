@@ -75,6 +75,7 @@ const (
 type Call struct {
 	CallID    string         `json:"callId"`
 	RunID     string         `json:"runId"`
+	RoleID    string         `json:"roleId,omitempty"`
 	ToolName  string         `json:"name"`
 	RiskLevel RiskLevel      `json:"riskLevel,omitempty"`
 	Status    Status         `json:"status"`
@@ -97,6 +98,7 @@ type Request struct {
 	RunID        string
 	SessionID    string
 	UserID       string
+	RoleID       string
 	ToolTimeout  time.Duration
 	EnabledTools []string
 	Calls        []Call

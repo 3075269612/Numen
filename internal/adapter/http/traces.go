@@ -9,6 +9,13 @@ import (
 
 func (s *Server) handleRunTraces(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("runId")
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsRun(w, r, id, run.ID(runID)) {
+		return
+	}
 	query, err := traceQuery(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "PAGINATION_INVALID", err.Error())
@@ -28,6 +35,13 @@ func (s *Server) handleSessionTraces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "SESSION_INVALID", "sessionId required")
 		return
 	}
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
+	if !s.ownsSession(w, r, id, sessionID) {
+		return
+	}
 	query, err := traceQuery(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "PAGINATION_INVALID", err.Error())
@@ -38,13 +52,21 @@ func (s *Server) handleSessionTraces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "TRACE_NOT_FOUND", err.Error())
 		return
 	}
-	writeSuccess(w, http.StatusOK, map[string]any{"sessionId": sessionID, "traces": run.PageTraces(list, query)})
+	writeSuccess(w, http.StatusOK, map[string]any{"sessionId": sessionID, "traces": run.PageTraces(filterTracesByIdentity(list, id), query)})
 }
 
 func (s *Server) handleTrace(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
+	}
 	t, err := s.App.Traces.Get(r.PathValue("traceId"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "TRACE_NOT_FOUND", err.Error())
+		return
+	}
+	if t.UserID != id.UserID || t.SessionID != id.SessionID || normRole(t.RoleID) != id.RoleID {
+		writeError(w, http.StatusForbidden, "denied", "IDENTITY_BOUNDARY", "request identity does not match trace ownership")
 		return
 	}
 	writeSuccess(w, http.StatusOK, t)

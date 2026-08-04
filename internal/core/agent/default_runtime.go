@@ -71,6 +71,7 @@ func (rt *DefaultRuntime) Resume(ctx context.Context, originalID run.ID, instruc
 	input := ChatInput{
 		SessionID:    string(original.SessionID),
 		UserID:       string(original.UserID),
+		RoleID:       string(original.RoleID),
 		Instructions: instructions,
 		Budget:       IterationBudget{MaxModelCalls: original.MaxModelCalls, MaxToolCalls: original.MaxToolCalls},
 	}
@@ -104,10 +105,12 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 		return RunResult{}, newError("SESSION_INVALID", "sessionId and userId required")
 	}
 	if rt.Sessions != nil {
-		if _, err := rt.Sessions.Get(input.SessionID); err != nil {
-			if !errors.Is(err, corectx.ErrNotFound) {
-				return RunResult{}, err
+		cur, err := rt.Sessions.Get(input.SessionID)
+		if err == nil {
+			if cur.UserID != input.UserID {
+				return RunResult{}, newError("SESSION_OWNERSHIP", "session does not belong to request user")
 			}
+		} else if errors.Is(err, corectx.ErrNotFound) {
 			if err := rt.Sessions.Create(corectx.Session{
 				SessionID: input.SessionID,
 				UserID:    input.UserID,
@@ -115,6 +118,8 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 			}); err != nil {
 				return RunResult{}, err
 			}
+		} else {
+			return RunResult{}, err
 		}
 	}
 	runs, err := rt.Runs.ListBySession(run.SessionID(input.SessionID))
@@ -127,11 +132,16 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 		}
 	}
 
+	roleID := input.RoleID
+	if roleID == "" && inheritFrom != nil {
+		roleID = string(inheritFrom.RoleID)
+	}
 	budget := input.Budget.Normalize()
 	r := run.Run{
 		RunID:         run.NewRunID(),
 		SessionID:     run.SessionID(input.SessionID),
 		UserID:        run.UserID(input.UserID),
+		RoleID:        roleID,
 		Status:        run.StatusRunning,
 		Stage:         run.StageStarted,
 		ToolTimeout:   run.Duration(30 * time.Second),
@@ -189,6 +199,7 @@ func (rt *DefaultRuntime) trace(r run.Run, eventType run.EventType, payload map[
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
+		RoleID:    string(r.RoleID),
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,

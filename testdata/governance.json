@@ -1,0 +1,22 @@
+{
+  "maxRisk": "MEDIUM",
+  "approvalEnabled": false,
+  "approvalTimeout": "5m",
+  "approvers": ["admin"],
+  "perUserRisk": {},
+  "perSessionRisk": {},
+  "perRunRisk": {},
+  "memoryBans": {
+    "alice": ["PROFILE"]
+  },
+  "skillTrustedSources": ["experience_applier"],
+  "skillSensitiveFields": ["userId", "sessionId", "characterId", "email", "phone", "password", "token"],
+  "automationWhitelist": ["memory.write", "skill.draft"],
+  "sandbox": {
+    "baseDir": ".",
+    "maxReadBytes": 10485760,
+    "maxWriteBytes": 10485760,
+    "allowedEncodings": ["UTF-8"],
+    "allowedWriteFormats": ["txt", "md", "csv", "json"]
+  }
+}

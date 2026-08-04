@@ -12,6 +12,7 @@ import (
 	"numen/internal/adapter/tool/dispatcher"
 	filetool "numen/internal/adapter/tool/file"
 	"numen/internal/core/run"
+	"numen/internal/core/permission"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
@@ -50,6 +51,7 @@ func TestTraceCompleteness(t *testing.T) {
 	}
 	d := dispatcher.New(reg, m.Approvals, m.Traces)
 	d.PollInterval = 5 * time.Millisecond
+	d.Permissions = permission.NewThreshold(tool.RiskMedium, true)
 	svc := run.NewService(m.Runs, m.Traces, m.Approvals, d)
 
 	r, err := svc.Start(context.Background(), "s1", "u1", 0, 5*time.Second, []tool.Call{

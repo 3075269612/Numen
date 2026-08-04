@@ -84,6 +84,7 @@ type Run struct {
 	RunID              ID          `json:"runId"`
 	SessionID          SessionID   `json:"sessionId"`
 	UserID             UserID      `json:"userId"`
+	RoleID             string      `json:"roleId,omitempty"`
 	Status             Status      `json:"status"`
 	Stage              Stage       `json:"stage,omitempty"`
 	Timeout            Duration    `json:"timeout"`

@@ -1,5 +1,7 @@
 package tool
 
+import "strings"
+
 // RiskLevel drives governance decisions.
 type RiskLevel string
 
@@ -22,9 +24,9 @@ func DefaultDenied(level RiskLevel) bool {
 
 // NormalizeRisk maps unknown levels to high so unregistered tools are denied.
 func NormalizeRisk(level RiskLevel) RiskLevel {
-	switch level {
+	switch RiskLevel(strings.ToLower(string(level))) {
 	case RiskLow, RiskMedium, RiskHigh, RiskCritical:
-		return level
+		return RiskLevel(strings.ToLower(string(level)))
 	default:
 		return RiskHigh
 	}
@@ -32,7 +34,7 @@ func NormalizeRisk(level RiskLevel) RiskLevel {
 
 // IsKnownRisk reports whether the level is one of the four supported levels.
 func IsKnownRisk(level RiskLevel) bool {
-	switch level {
+	switch RiskLevel(strings.ToLower(string(level))) {
 	case RiskLow, RiskMedium, RiskHigh, RiskCritical:
 		return true
 	default:

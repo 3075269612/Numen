@@ -2,9 +2,8 @@ package httpapi
 
 import (
 	"net/http"
-	"time"
 
-	"numen/internal/core/run"
+	"numen/internal/core/skill"
 )
 
 func (s *Server) handleSkillsIndex(w http.ResponseWriter, r *http.Request) {
@@ -42,11 +41,29 @@ func (s *Server) handleSkillEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "tool_error", "SKILL_STORE_UNAVAILABLE", "skill store not configured")
 		return
 	}
-	traceID := run.NewTraceID()
-	if s.App.Traces != nil {
-		_ = s.App.Traces.Append(run.Trace{TraceID: traceID, Kind: "skill", Action: "skill_enable", Timestamp: time.Now()})
+	id, ok := s.requireQueryIdentity(w, r)
+	if !ok {
+		return
 	}
-	if err := s.App.Skills.Enable(r.PathValue("skillId"), traceID); err != nil {
+	if !s.ownsSession(w, r, id, id.SessionID) {
+		return
+	}
+	sourceTraceID := r.URL.Query().Get("sourceTraceId")
+	if sourceTraceID == "" {
+		writeError(w, http.StatusBadRequest, "invalid", "SOURCE_TRACE_MISSING", "sourceTraceId required")
+		return
+	}
+	doc, err := s.App.Skills.Load(r.PathValue("skillId"))
+	if err != nil || doc.SourceTraceID != sourceTraceID {
+		writeError(w, http.StatusForbidden, "denied", "SKILL_SOURCE_MISMATCH", "source trace does not match skill draft")
+		return
+	}
+	validator := &skill.SourceTraceValidator{Traces: s.App.Traces}
+	if err := validator.ValidateSkillSource(sourceTraceID, id); err != nil {
+		writeError(w, http.StatusForbidden, "denied", "SKILL_SOURCE_INVALID", err.Error())
+		return
+	}
+	if err := s.App.Skills.Enable(r.PathValue("skillId"), sourceTraceID); err != nil {
 		s.trace("skill", "skill_enable_failed", map[string]any{"skillId": r.PathValue("skillId"), "error": err.Error()})
 		writeError(w, http.StatusBadRequest, "invalid", "SKILL_STATE_INVALID", err.Error())
 		return

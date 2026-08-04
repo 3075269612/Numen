@@ -59,15 +59,12 @@ func (h *FileWriteToolHandler) run(ctx context.Context, input map[string]any) to
 	if err := h.Policy.CheckWriteSize(int64(len(content))); err != nil {
 		return tool.Error(tool.KindInvalid, "SIZE_LIMIT", err.Error())
 	}
-	target, err := sandbox.Resolve(h.Policy.BaseDir, p)
+	target, err := sandbox.ResolveCreate(h.Policy.BaseDir, p)
 	if err != nil {
 		h.trace(ctx, "sandbox_deny", p, "denied")
 		return tool.Error(tool.KindDenied, "SANDBOX_ESCAPE", err.Error())
 	}
 	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return tool.Error(tool.KindToolError, "WRITE_FAILED", err.Error())
-	}
 	tmp, err := os.CreateTemp(dir, ".write-*")
 	if err != nil {
 		return tool.Error(tool.KindToolError, "WRITE_FAILED", err.Error())

@@ -5,12 +5,19 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 
 	"numen/internal/core/artifact"
 )
 
 var ErrNotFound = errors.New("record not found")
+
+var artifactIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func safeArtifactID(id string) bool {
+	return artifactIDRe.MatchString(id)
+}
 
 // Store persists tool artifacts as JSON files under root/artifacts/.
 type Store struct {
@@ -27,6 +34,9 @@ func NewStore(root string) (*Store, error) {
 }
 
 func (s *Store) Create(a artifact.ToolArtifact) error {
+	if !safeArtifactID(a.ArtifactID) {
+		return errors.New("invalid artifact id")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := json.Marshal(a)
@@ -51,6 +61,9 @@ func (s *Store) Create(a artifact.ToolArtifact) error {
 }
 
 func (s *Store) Get(id string) (artifact.ToolArtifact, error) {
+	if !safeArtifactID(id) {
+		return artifact.ToolArtifact{}, ErrNotFound
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var a artifact.ToolArtifact
@@ -64,6 +77,9 @@ func (s *Store) Get(id string) (artifact.ToolArtifact, error) {
 }
 
 func (s *Store) FindByCall(callID string) (artifact.ToolArtifact, error) {
+	if !safeArtifactID(callID) {
+		return artifact.ToolArtifact{}, ErrNotFound
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	dir := filepath.Join(s.root, "artifacts")

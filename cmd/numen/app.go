@@ -9,6 +9,7 @@ import (
 	artifactmemory "numen/internal/adapter/artifact/memory"
 	defaultcompress "numen/internal/adapter/compression/default"
 	adaptermcp "numen/internal/adapter/mcp"
+	mempolicy "numen/internal/adapter/memory/policy"
 	memoryfile "numen/internal/adapter/memory/file"
 	memmemory "numen/internal/adapter/memory/memory"
 	memwriter "numen/internal/adapter/memory/writer"
@@ -30,6 +31,7 @@ import (
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
 	coremcp "numen/internal/core/mcp"
+	"numen/internal/core/governance"
 	"numen/internal/core/memory"
 	"numen/internal/core/permission"
 	"numen/internal/core/run"
@@ -42,6 +44,7 @@ type appConfig struct {
 	StoreMode         string
 	DataDir           string
 	Policy            sandbox.Policy
+	Governance        governance.GovernanceConfig
 	EnablementFile    string
 	AllowOverwrite    bool
 	MemoryFile        string
@@ -76,15 +79,19 @@ type app struct {
 	modelClient   corectx.ModelClient
 	runtime       *agent.DefaultRuntime
 	scheduler     *reviewadapter.Scheduler
+	applier       skill.ExperienceApplier
 	version       string
 	model         string
 }
 
 func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
+	gc := governance.DefaultConfig(dataDir)
+	gc.Sandbox = policy
 	return appConfig{
 		StoreMode:      mode,
 		DataDir:        dataDir,
 		Policy:         policy,
+		Governance:     gc,
 		MemoryFile:     filepath.Join(dataDir, "memory.json"),
 		SkillsRoot:     filepath.Join(dataDir, "skills"),
 		SkillsRegistry: filepath.Join(dataDir, "skills-registry.json"),
@@ -99,6 +106,16 @@ func buildApp(cfg appConfig) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = st.Traces.Append(run.Trace{
+		TraceID: run.NewTraceID(),
+		Kind:    "governance",
+		Action:  "config_applied",
+		Detail: map[string]any{
+			"maxRisk":         string(cfg.Governance.MaxRisk),
+			"approvalEnabled": cfg.Governance.ApprovalEnabled,
+		},
+		Timestamp: time.Now(),
+	})
 	reg := tool.NewRegistry()
 	reg.SetAllowOverwrite(cfg.AllowOverwrite)
 	reg.OnOverwrite(func(name string) {
@@ -143,6 +160,23 @@ func buildApp(cfg appConfig) (*app, error) {
 		memories = memmemory.New()
 	}
 	memoryWriter := memwriter.New(memories)
+
+	memPolicy := memory.NewMapMemoryWritePolicy()
+	for user, cats := range cfg.Governance.MemoryBans {
+		for _, cat := range cats {
+			memPolicy.BanCategory(user, cat)
+		}
+	}
+	memories = &mempolicy.PolicyStore{Store: memories, Policy: memPolicy, Traces: st.Traces}
+	memoryWriter = memwriter.New(memories)
+
+	skillPolicy := skill.NewDefaultSkillWritePolicy()
+	if len(cfg.Governance.SkillTrustedSources) > 0 {
+		skillPolicy.TrustedSources = cfg.Governance.SkillTrustedSources
+	}
+	if len(cfg.Governance.SkillSensitiveFields) > 0 {
+		skillPolicy.SensitiveFields = cfg.Governance.SkillSensitiveFields
+	}
 
 	handlers := []tool.Tool{
 		&builtin.CalculatorToolHandler{},
@@ -222,12 +256,26 @@ func buildApp(cfg appConfig) (*app, error) {
 	d := dispatcher.New(reg, st.Approvals, st.Traces)
 	d.Executions = st.Executions
 	d.Artifacts = artifacts
-	d.Permissions = permission.NewDefault()
+	perm := permission.NewThreshold(cfg.Governance.MaxRisk, cfg.Governance.ApprovalEnabled)
+	perm.PerUserRisk = cfg.Governance.PerUserRisk
+	perm.PerSessionRisk = cfg.Governance.PerSessionRisk
+	perm.PerRunRisk = cfg.Governance.PerRunRisk
+	d.Permissions = perm
 	d.Enablement = enablement
 	d.PollInterval = 25 * time.Millisecond
+	d.ApprovalTimeout = cfg.Governance.ApprovalTimeout.Std()
+	d.Approvers = cfg.Governance.Approvers
+	d.Audit = &governance.AuditGate{Traces: st.Traces}
 
 	svc := run.NewService(st.Runs, st.Traces, st.Approvals, d)
-	scheduler := &reviewadapter.Scheduler{Reviews: reviews, Applier: reviewadapter.New(memories, skills), Traces: st.Traces, Client: modelClient, Enabled: cfg.ReviewEnabled, RoleID: "default"}
+	applier := reviewadapter.New(memories, skills)
+	applier.MemoryPolicy = memPolicy
+	applier.SkillPolicy = skillPolicy
+	applier.SourceValidator = &skill.SourceTraceValidator{Traces: st.Traces}
+	applier.Whitelist = governance.NewWhitelist(cfg.Governance.AutomationWhitelist...)
+	applier.Traces = st.Traces
+	applier.Source = skill.TrustedExperienceApplier
+	scheduler := &reviewadapter.Scheduler{Reviews: reviews, Applier: applier, Traces: st.Traces, Client: modelClient, Enabled: cfg.ReviewEnabled, RoleID: "default"}
 	svc.OnRunFinished = func(r run.Run) {
 		_ = sessionadapter.CaptureRun(r, sessions)
 		scheduler.OnRunFinished(r)
@@ -277,6 +325,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		modelClient:   modelClient,
 		runtime:       rt,
 		scheduler:     scheduler,
+		applier:       applier,
 	}, nil
 }
 

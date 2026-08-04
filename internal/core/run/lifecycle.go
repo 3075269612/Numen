@@ -44,8 +44,16 @@ func (s *Service) Start(ctx context.Context, session SessionID, user UserID, run
 
 // StartWithEnablement creates a run with a run-level tool enablement list.
 func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, user UserID, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (Run, error) {
+	return s.StartWithIdentity(ctx, session, user, "default", runTimeout, toolTimeout, enabledTools, calls)
+}
+
+// StartWithIdentity creates a run with the full user/session/role identity.
+func (s *Service) StartWithIdentity(ctx context.Context, session SessionID, user UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (Run, error) {
 	if session == "" || user == "" {
 		return Run{}, fmt.Errorf("sessionId and userId required")
+	}
+	if role == "" {
+		role = "default"
 	}
 	active, err := s.HasActiveRun(session)
 	if err != nil {
@@ -60,6 +68,7 @@ func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, us
 		RunID:       id,
 		SessionID:   session,
 		UserID:      user,
+		RoleID:      role,
 		Status:      StatusPending,
 		Timeout:     Duration(rt),
 		ToolTimeout: Duration(tt),
@@ -138,6 +147,7 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 		RunID:        string(r.RunID),
 		SessionID:    string(r.SessionID),
 		UserID:       string(r.UserID),
+		RoleID:       string(r.RoleID),
 		ToolTimeout:  tt,
 		EnabledTools: enabledTools,
 		Calls:        r.ToolCalls,
@@ -290,6 +300,7 @@ func (s *Service) trace(r Run, eventType EventType, payload map[string]any) erro
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
+		RoleID:    string(r.RoleID),
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,

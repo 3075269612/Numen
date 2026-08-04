@@ -6,11 +6,13 @@ import (
 	"net/http"
 
 	"numen/internal/core/agent"
+	"numen/internal/core/governance"
 )
 
 type chatRequest struct {
 	SessionID     string   `json:"sessionId"`
 	UserID        string   `json:"userId"`
+	RoleID        string   `json:"roleId"`
 	Content       string   `json:"content"`
 	Instructions  string   `json:"instructions,omitempty"`
 	EnableTools   []string `json:"enableTools,omitempty"`
@@ -32,9 +34,19 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required", "", body.SessionID)
 		return
 	}
+	if body.RoleID == "" {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", "roleId required", "", body.SessionID)
+		return
+	}
+	id := governance.Identity{UserID: body.UserID, SessionID: body.SessionID, RoleID: body.RoleID}
+	if err := id.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", err.Error(), "", body.SessionID)
+		return
+	}
 	res, err := s.App.Runtime.Chat(r.Context(), agent.ChatInput{
 		SessionID:    body.SessionID,
 		UserID:       body.UserID,
+		RoleID:       body.RoleID,
 		Content:      body.Content,
 		Instructions: body.Instructions,
 		EnabledTools: body.EnableTools,
@@ -46,6 +58,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			status := http.StatusBadRequest
 			if ae.Code == agent.CodeRunActiveConflict || ae.Code == agent.CodeResumeInvalid {
 				status = http.StatusConflict
+			}
+			if ae.Code == "SESSION_OWNERSHIP" {
+				writeError(w, http.StatusForbidden, "denied", "IDENTITY_BOUNDARY", ae.Message, "", body.SessionID)
+				return
 			}
 			writeError(w, status, "conflict", ae.Code, ae.Message, "", body.SessionID)
 			return

@@ -190,7 +190,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				for i := range calls {
 					calls[i].Status = tool.CallUnfinished
 				}
-				if err := l.recordUnfinishedExecutions(string(r.RunID), string(r.SessionID), string(r.UserID), calls); err != nil {
+				if err := l.recordUnfinishedExecutions(string(r.RunID), string(r.SessionID), string(r.UserID), string(r.RoleID), calls); err != nil {
 					return l.fail(ctx, input, r, err)
 				}
 				r.ToolCalls = append(r.ToolCalls, calls...)
@@ -203,6 +203,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				RunID:        string(r.RunID),
 				SessionID:    string(r.SessionID),
 				UserID:       string(r.UserID),
+				RoleID:       string(r.RoleID),
 				ToolTimeout:  r.ToolTimeout.Std(),
 				EnabledTools: input.EnabledTools,
 				Calls:        calls,
@@ -395,7 +396,7 @@ func (l *ConversationLoop) runDuration(r *run.Run) time.Duration {
 	return l.now().Sub(r.StartedAt)
 }
 
-func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID string, calls []tool.Call) error {
+func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID, roleID string, calls []tool.Call) error {
 	if l.Executions == nil {
 		return nil
 	}
@@ -405,6 +406,7 @@ func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID s
 			RunID:     runID,
 			SessionID: sessionID,
 			UserID:    userID,
+			RoleID:    roleID,
 			CallID:    c.CallID,
 			ToolName:  c.ToolName,
 			Status:    tool.ResultUnfinished,
@@ -446,6 +448,7 @@ func (l *ConversationLoop) recordTrace(r *run.Run, eventType run.EventType, payl
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
+		RoleID:    string(r.RoleID),
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,

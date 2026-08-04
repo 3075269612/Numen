@@ -3,7 +3,6 @@ package skills
 import (
 	"context"
 
-	"numen/internal/core/run"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
 )
@@ -91,30 +90,14 @@ func (h *CoreSkillManageToolHandler) Run(_ context.Context, input map[string]any
 		return tool.Error(tool.KindToolError, "SKILLS_UNAVAILABLE", "skill store not configured")
 	}
 	op, _ := input["op"].(string)
-	name, _ := input["name"].(string)
-	path, _ := input["path"].(string)
-	traceID := run.NewTraceID()
-	var err error
 	switch op {
 	case "enable":
-		err = h.Store.Enable(name, traceID)
 	case "disable":
-		err = h.Store.Disable(name, traceID)
 	case "install":
-		if h.Legacy == nil {
-			return tool.Error(tool.KindToolError, "SKILLS_UNAVAILABLE", "legacy manager not configured")
-		}
-		err = h.Legacy.Install(name, path)
 	case "uninstall":
-		if h.Legacy == nil {
-			return tool.Error(tool.KindToolError, "SKILLS_UNAVAILABLE", "legacy manager not configured")
-		}
-		err = h.Legacy.Uninstall(name)
+		return tool.Denied("SKILL_WRITE_UNTRUSTED", "skill lifecycle writes only via ExperienceApplier")
 	default:
 		return tool.Error(tool.KindInvalid, "INVALID_OP", "unknown op")
 	}
-	if err != nil {
-		return tool.Error(tool.KindInvalid, "SKILLS_MANAGE_FAILED", err.Error())
-	}
-	return tool.Success(map[string]any{"op": op, "name": name})
+	return tool.Denied("SKILL_WRITE_UNTRUSTED", "skill lifecycle writes only via ExperienceApplier")
 }

@@ -13,6 +13,7 @@ import (
 	fakemodel "numen/internal/adapter/model/fake"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmemory "numen/internal/adapter/session/memory"
+	reviewadapter "numen/internal/adapter/skill/review"
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
 	"numen/internal/core/agent"
@@ -28,6 +29,8 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 	if err := sessions.Create(corectx.Session{SessionID: "s1", UserID: "u1", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	_ = sessions.Create(corectx.Session{SessionID: "admin", UserID: "admin", CreatedAt: time.Now()})
+	_ = sessions.Create(corectx.Session{SessionID: "alice", UserID: "alice", CreatedAt: time.Now()})
 	reg := tool.NewRegistry()
 	if err := reg.Register(&fakeTool{name: "calculator"}); err != nil {
 		t.Fatal(err)
@@ -53,8 +56,10 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		Runtime:    rt,
 		Runs:       run.NewService(st.Runs, st.Traces, st.Approvals, d),
 		Traces:     st.Traces,
+		Approvals:  st.Approvals,
 		Executions: st.Executions,
 		Sessions:   sessions,
+		Applier:    reviewadapter.New(nil, nil),
 		Mode:       "memory",
 	})
 	ts := httptest.NewServer(srv.Handler)
@@ -65,7 +70,7 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 func TestChatEndpointReturnsRun(t *testing.T) {
 	ts, _ := newChatTestServer(t)
 	body, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "userId": "u1", "content": "hello",
+		"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello",
 		"maxModelCalls": 5, "maxToolCalls": 5,
 	})
 	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader(body))
@@ -106,7 +111,7 @@ func TestChatRejectsActiveSession(t *testing.T) {
 		CreatedAt: time.Now(), StartedAt: time.Now(), TraceID: run.NewTraceID(),
 		MaxModelCalls: 10, MaxToolCalls: 20,
 	})
-	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "content": "hello"})
+	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello"})
 	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -142,12 +147,12 @@ func TestResumeEndpointCreatesRun(t *testing.T) {
 		ToolCalls: []corectx.ToolCall{{ID: "call_unfinished", Name: "calculator"}},
 		CreatedAt: time.Now(),
 	})
-	resp, err := http.Post(ts.URL+"/v1/sessions/s1/messages", "application/json", bytes.NewReader(assistant))
+	resp, err := http.Post(ts.URL+"/v1/sessions/s1/messages?userId=u1", "application/json", bytes.NewReader(assistant))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	resp, err = http.Post(ts.URL+"/v1/runs/"+string(original.RunID)+"/resume", "application/json", bytes.NewReader([]byte(`{}`)))
+	resp, err = http.Post(ts.URL+"/v1/runs/"+string(original.RunID)+"/resume?userId=u1&sessionId=s1&roleId=default", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +173,7 @@ func TestResumeEndpointCreatesRun(t *testing.T) {
 func TestStatusShowsStageAndBudget(t *testing.T) {
 	ts, _ := newChatTestServer(t)
 	body, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "userId": "u1", "content": "hello",
+		"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello",
 		"maxModelCalls": 5, "maxToolCalls": 7,
 	})
 	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader(body))
@@ -181,7 +186,7 @@ func TestStatusShowsStageAndBudget(t *testing.T) {
 	}
 	resp.Body.Close()
 	runID := chatOut["data"].(map[string]any)["runId"].(string)
-	resp, err = http.Get(ts.URL + "/v1/runs/" + runID)
+	resp, err = http.Get(ts.URL + "/v1/runs/" + runID + "?userId=u1&sessionId=s1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +212,7 @@ func TestInterruptEndpointMarksRunInterrupted(t *testing.T) {
 	if err := st.Runs.Create(active); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Post(ts.URL+"/v1/runs/"+string(active.RunID)+"/interrupt", "application/json", bytes.NewReader([]byte(`{}`)))
+	resp, err := http.Post(ts.URL+"/v1/runs/"+string(active.RunID)+"/interrupt?userId=u1&sessionId=s1&roleId=default", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}

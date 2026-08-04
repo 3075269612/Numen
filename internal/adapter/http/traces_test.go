@@ -9,7 +9,7 @@ import (
 
 func TestRunAndSessionTraceEndpoints(t *testing.T) {
 	ts, _ := newChatTestServer(t)
-	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "content": "hello"})
+	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "u1", "roleId": "default", "content": "hello"})
 	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestRunAndSessionTraceEndpoints(t *testing.T) {
 	resp.Body.Close()
 	runID := chatOut["data"].(map[string]any)["runId"].(string)
 
-	runResp, err := http.Get(ts.URL + "/v1/runs/" + runID + "/traces?page=1&pageSize=10")
+	runResp, err := http.Get(ts.URL + "/v1/runs/" + runID + "/traces?page=1&pageSize=10&userId=u1&sessionId=s1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestRunAndSessionTraceEndpoints(t *testing.T) {
 		t.Fatalf("run trace page invalid: %+v", runPage)
 	}
 
-	sessResp, err := http.Get(ts.URL + "/v1/sessions/s1/traces?page=1&pageSize=10")
+	sessResp, err := http.Get(ts.URL + "/v1/sessions/s1/traces?page=1&pageSize=10&userId=u1&sessionId=s1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRunAndSessionTraceEndpoints(t *testing.T) {
 
 func TestRunErrorIncludesSessionID(t *testing.T) {
 	ts, _ := newChatTestServer(t)
-	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "", "content": "hello"})
+	body, _ := json.Marshal(map[string]any{"sessionId": "s1", "userId": "", "roleId": "default", "content": "hello"})
 	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestRunErrorIncludesSessionID(t *testing.T) {
 
 func TestRunNotFoundErrorIncludesRunID(t *testing.T) {
 	ts, _ := newChatTestServer(t)
-	resp, err := http.Get(ts.URL + "/v1/runs/missing-run")
+	resp, err := http.Get(ts.URL + "/v1/runs/missing-run?userId=u1&sessionId=s1&roleId=default")
 	if err != nil {
 		t.Fatal(err)
 	}

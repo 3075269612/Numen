@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"time"
-
-	"numen/internal/core/run"
+	"numen/internal/core/governance"
+	"numen/internal/core/skill"
 )
 
 // SkillsIndex prints the prompt-facing skill index.
@@ -38,17 +37,28 @@ func (a *App) SkillView(skillID string) {
 	Success(doc)
 }
 
-// SkillEnable activates a draft or disabled skill.
-func (a *App) SkillEnable(skillID string) {
+// SkillEnable activates a skill using a real source trace.
+func (a *App) SkillEnable(skillID, sourceTraceID, userID, sessionID, roleID string) {
 	if a.Skills == nil {
 		Failure("tool_error", "SKILL_STORE_UNAVAILABLE", "skill store not configured")
 		return
 	}
-	traceID := run.NewTraceID()
-	if a.Traces != nil {
-		_ = a.Traces.Append(run.Trace{TraceID: traceID, Kind: "skill", Action: "skill_enable", Timestamp: time.Now()})
+	id := governance.Identity{UserID: userID, SessionID: sessionID, RoleID: roleID}
+	if err := id.Validate(); err != nil {
+		Failure("denied", "IDENTITY_BOUNDARY", err.Error())
+		return
 	}
-	if err := a.Skills.Enable(skillID, traceID); err != nil {
+	doc, err := a.Skills.Load(skillID)
+	if err != nil || doc.SourceTraceID != sourceTraceID {
+		Failure("denied", "SKILL_SOURCE_MISMATCH", "source trace does not match skill draft")
+		return
+	}
+	validator := &skill.SourceTraceValidator{Traces: a.Traces}
+	if err := validator.ValidateSkillSource(sourceTraceID, id); err != nil {
+		Failure("denied", "SKILL_SOURCE_INVALID", err.Error())
+		return
+	}
+	if err := a.Skills.Enable(skillID, sourceTraceID); err != nil {
 		a.trace("skill", "skill_enable_failed", map[string]any{"skillId": skillID, "error": errText(err)})
 		Failure("tool_error", "SKILL_ENABLE_FAILED", errText(err))
 		return

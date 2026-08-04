@@ -30,6 +30,9 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 	}
 	roleID := s.RoleID
 	if roleID == "" {
+		roleID = string(r.RoleID)
+	}
+	if roleID == "" {
 		roleID = "default"
 	}
 	memoryWrites, skillWrites := s.reviewPlans(r, roleID)

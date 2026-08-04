@@ -47,8 +47,13 @@ func (h *CoreMemoryWriteToolHandler) Run(ctx context.Context, input map[string]a
 	category, _ := input["category"].(string)
 	content, _ := input["content"].(string)
 	role := h.RoleID
+	if rc.RoleID != "" {
+		role = rc.RoleID
+	}
 	if r, _ := input["role"].(string); r != "" {
-		role = r
+		if r != role {
+			return tool.Error(tool.KindDenied, "ROLE_BOUNDARY_VIOLATION", "role must match run context")
+		}
 	}
 	cat, ok := memory.ParseMemoryCategory(category)
 	if !ok {
@@ -107,8 +112,13 @@ func (h *CoreMemoryRecallToolHandler) Run(ctx context.Context, input map[string]
 	}
 	rc, _ := run.RunContextFrom(ctx)
 	role := h.RoleID
+	if rc.RoleID != "" {
+		role = rc.RoleID
+	}
 	if r, _ := input["role"].(string); r != "" {
-		role = r
+		if r != role {
+			return tool.Error(tool.KindDenied, "ROLE_BOUNDARY_VIOLATION", "role must match run context")
+		}
 	}
 	var category memory.MemoryCategory
 	if c, _ := input["category"].(string); c != "" {

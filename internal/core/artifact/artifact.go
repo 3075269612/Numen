@@ -7,6 +7,9 @@ type ToolArtifact struct {
 	ArtifactID  string    `json:"artifactId"`
 	CallID      string    `json:"callId"`
 	ToolName    string    `json:"toolName"`
+	UserID      string    `json:"userId,omitempty"`
+	SessionID   string    `json:"sessionId,omitempty"`
+	RoleID      string    `json:"roleId,omitempty"`
 	ContentType string    `json:"contentType,omitempty"`
 	SizeBytes   int64     `json:"sizeBytes"`
 	Content     string    `json:"content"`

@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"numen/internal/adapter/cli"
+	adaptergovernance "numen/internal/adapter/governance"
 	"numen/internal/adapter/http"
+	"numen/internal/core/governance"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
@@ -55,6 +57,8 @@ func main() {
 		err = skillsCmd(os.Args[2:])
 	case "reviews":
 		err = reviewsCmd(os.Args[2:])
+	case "automation":
+		err = automationCmd(os.Args[2:])
 	case "eval":
 		err = evalCmd(os.Args[2:])
 	case "serve":
@@ -70,7 +74,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|eval|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|automation|eval|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -99,6 +103,7 @@ func chatCmd(args []string) error {
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
 	session := fs.String("session", "", "session id")
 	user := fs.String("user", "", "user id")
+	role := fs.String("role", "default", "role id")
 	message := fs.String("message", "", "message text")
 	instructions := fs.String("instructions", "", "temporary instructions")
 	enableToolsJSON := fs.String("enable-tools", "", "run-level enabled tool names (json array)")
@@ -106,6 +111,7 @@ func chatCmd(args []string) error {
 	maxToolCalls := fs.Int("max-tool-calls", 0, "max tool calls per run")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	governancePath := fs.String("governance", "", "governance config json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -122,7 +128,19 @@ func chatCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	cliApp(a).Chat(context.Background(), *session, *user, *message, *instructions, *maxModelCalls, *maxToolCalls)
+	if *governancePath != "" {
+		gc, lerr := loadGovernanceConfig(*governancePath, ".")
+		if lerr != nil {
+			return lerr
+		}
+		cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+		cfg.Governance = gc
+		a, err = buildApp(cfg)
+		if err != nil {
+			return err
+		}
+	}
+	cliApp(a).ChatWithRole(context.Background(), *session, *user, *role, *message, *instructions, *maxModelCalls, *maxToolCalls)
 	return nil
 }
 
@@ -130,6 +148,7 @@ func runStart(args []string) error {
 	fs := flag.NewFlagSet("run start", flag.ContinueOnError)
 	session := fs.String("session", "", "session id")
 	user := fs.String("user", "", "user id")
+	role := fs.String("role", "default", "role id")
 	timeout := fs.String("timeout", "", "run timeout")
 	toolTimeout := fs.String("tool-timeout", "", "tool timeout")
 	toolsJSON := fs.String("tools", "[]", "tools json")
@@ -137,6 +156,7 @@ func runStart(args []string) error {
 	async := fs.Bool("async", false, "return immediately without waiting")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	governancePath := fs.String("governance", "", "governance config json")
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
@@ -173,12 +193,19 @@ func runStart(args []string) error {
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
+	if *governancePath != "" {
+		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
+		if lerr != nil {
+			return lerr
+		}
+		cfg.Governance = gc
+	}
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
 	app := cliApp(a)
-	runID := app.StartWithTools(context.Background(), *session, *user, rt, tt, enabled, calls)
+	runID := app.StartWithToolsAndRole(context.Background(), *session, *user, *role, rt, tt, enabled, calls)
 	if runID != "" && !*async {
 		wait := 65 * time.Second
 		if rt > 0 {
@@ -491,6 +518,7 @@ func serveCmd(args []string) error {
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	governancePath := fs.String("governance", "", "governance config json")
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
 	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
@@ -513,6 +541,17 @@ func serveCmd(args []string) error {
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
+	if *governancePath != "" {
+		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
+		if lerr != nil {
+			return lerr
+		}
+		gc.Sandbox = policy
+		if err := gc.Validate(); err != nil {
+			return err
+		}
+		cfg.Governance = gc
+	}
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
@@ -537,6 +576,7 @@ func serveCmd(args []string) error {
 		MemoryWriter:    a.memoryWriter,
 		Skills:          a.skillsStore,
 		Reviews:         a.reviews,
+		Applier:         a.applier,
 		PromptBuilder:   a.promptBuilder,
 		Compressor:      a.compressor,
 		ModelClient:     a.modelClient,
@@ -745,6 +785,10 @@ func skillsCmd(args []string) error {
 	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	sourceTrace := fs.String("source-trace", "", "source trace id for skill enable")
+	user := fs.String("user", "", "user id for skill enable")
+	session := fs.String("session", "", "session id for skill enable")
+	role := fs.String("role", "", "role id for skill enable")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
 		return err
@@ -766,7 +810,13 @@ func skillsCmd(args []string) error {
 		if len(pos) == 0 {
 			return fmt.Errorf("skillId required")
 		}
-		app.SkillEnable(pos[0])
+		if *sourceTrace == "" {
+			return fmt.Errorf("--source-trace required for enable")
+		}
+		if *user == "" || *session == "" || *role == "" {
+			return fmt.Errorf("--user, --session, and --role required for enable")
+		}
+		app.SkillEnable(pos[0], *sourceTrace, *user, *session, *role)
 	default:
 		return fmt.Errorf("unknown skills subcommand %q", args[0])
 	}
@@ -804,6 +854,7 @@ func cliApp(a *app) *cli.App {
 		MemoryWriter: a.memoryWriter, Skills: a.skillsStore, Reviews: a.reviews,
 		PromptBuilder: a.promptBuilder, Compressor: a.compressor, ModelClient: a.modelClient,
 		Runtime: a.runtime,
+		Applier: a.applier,
 	}
 }
 
@@ -816,6 +867,10 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+func loadGovernanceConfig(path, baseDir string) (governance.GovernanceConfig, error) {
+	return adaptergovernance.Load(path, baseDir)
 }
 
 // splitArgs separates flags and positional args regardless of order.

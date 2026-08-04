@@ -37,6 +37,7 @@ type App struct {
 	MemoryWriter    memory.SerializedMemoryWriter
 	Skills          skill.SkillStore
 	Reviews         skill.ReviewStore
+	Applier         skill.ExperienceApplier
 	PromptBuilder   corectx.PromptBuilder
 	Compressor      corectx.ContextCompressor
 	ModelClient     corectx.ModelClient
@@ -98,6 +99,7 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("GET /v1/skills/{skillId}", s.handleSkillGet)
 	mux.HandleFunc("POST /v1/skills/{skillId}/enable", s.handleSkillEnable)
 	mux.HandleFunc("GET /v1/reviews", s.handleReviewsList)
+	mux.HandleFunc("POST /v1/automation/writes", s.handleAutomationWrite)
 	return &http.Server{Addr: addr, Handler: mux}
 }
 

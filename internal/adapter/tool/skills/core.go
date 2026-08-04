@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -67,6 +68,9 @@ func (m *Manager) Load(skillID string) (skill.SkillDocument, error) {
 func (m *Manager) CreateDraft(doc skill.SkillDocument) error {
 	if !safeSkillName(doc.SkillID) {
 		return skill.ErrNotFound
+	}
+	if doc.SourceTraceID == "" {
+		return errors.New("sourceTraceId required for skill draft")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

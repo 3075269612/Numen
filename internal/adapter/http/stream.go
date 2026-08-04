@@ -9,6 +9,7 @@ import (
 
 	"numen/internal/adapter/sse"
 	"numen/internal/core/agent"
+	"numen/internal/core/governance"
 	"numen/internal/core/run"
 )
 
@@ -24,6 +25,15 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.SessionID == "" || body.UserID == "" {
 		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required", "", body.SessionID)
+		return
+	}
+	if body.RoleID == "" {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", "roleId required", "", body.SessionID)
+		return
+	}
+	id := governance.Identity{UserID: body.UserID, SessionID: body.SessionID, RoleID: body.RoleID}
+	if err := id.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", err.Error(), "", body.SessionID)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -56,6 +66,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	res, err := s.App.Runtime.Chat(r.Context(), agent.ChatInput{
 		SessionID:    body.SessionID,
 		UserID:       body.UserID,
+		RoleID:       body.RoleID,
 		Content:      body.Content,
 		Instructions: body.Instructions,
 		EnabledTools: body.EnableTools,

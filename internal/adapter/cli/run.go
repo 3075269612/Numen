@@ -19,6 +19,7 @@ import (
 type RunService interface {
 	Start(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, calls []tool.Call) (run.Run, error)
 	StartWithEnablement(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (run.Run, error)
+	StartWithIdentity(ctx context.Context, session run.SessionID, user run.UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (run.Run, error)
 	Status(id run.ID) (run.Run, error)
 	Cancel(id run.ID) (run.Run, error)
 	List() ([]run.Run, error)
@@ -45,6 +46,7 @@ type App struct {
 	Compressor    corectx.ContextCompressor
 	ModelClient   corectx.ModelClient
 	Runtime       agent.AgentRuntime
+	Applier       skill.ExperienceApplier
 }
 
 func (a *App) Start(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, calls []tool.Call) string {
@@ -63,12 +65,17 @@ func (a *App) trace(kind, action string, detail map[string]any) {
 
 // StartWithTools starts a run with a run-level tool enablement list.
 func (a *App) StartWithTools(ctx context.Context, session, user string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) string {
+	return a.StartWithToolsAndRole(ctx, session, user, "default", runTimeout, toolTimeout, enabledTools, calls)
+}
+
+// StartWithToolsAndRole starts a run with the full identity triple.
+func (a *App) StartWithToolsAndRole(ctx context.Context, session, user, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) string {
 	if a.Sessions != nil {
 		if _, err := a.Sessions.Get(session); err != nil {
 			_ = a.Sessions.Create(corectx.Session{SessionID: session, UserID: user, CreatedAt: time.Now()})
 		}
 	}
-	r, err := a.Runs.StartWithEnablement(ctx, run.SessionID(session), run.UserID(user), runTimeout, toolTimeout, enabledTools, calls)
+	r, err := a.Runs.StartWithIdentity(ctx, run.SessionID(session), run.UserID(user), role, runTimeout, toolTimeout, enabledTools, calls)
 	if err != nil {
 		Failure("invalid", "START_FAILED", err.Error())
 		return ""
@@ -77,6 +84,7 @@ func (a *App) StartWithTools(ctx context.Context, session, user string, runTimeo
 		"runId":     r.RunID,
 		"sessionId": r.SessionID,
 		"userId":    r.UserID,
+		"roleId":    r.RoleID,
 		"status":    r.Status,
 	})
 	return string(r.RunID)
@@ -173,6 +181,7 @@ func runView(r run.Run, mode string) map[string]any {
 		"runId":            r.RunID,
 		"sessionId":        r.SessionID,
 		"userId":           r.UserID,
+		"roleId":           r.RoleID,
 		"status":           r.Status,
 		"startedAt":        r.StartedAt,
 		"endedAt":          r.EndedAt,

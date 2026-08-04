@@ -74,6 +74,26 @@ user/session/run 三层启用列表配置文件。
 }
 ```
 
+## Governance & Security
+
+治理默认开启：工具风险等级只放行到 MEDIUM，HIGH/CRITICAL 默认拒绝，并写入
+`PERMISSION_DENIED` trace 与 DENIED 执行记录。审批门控默认关闭，开启后仅配置的
+审批人可以放行高风险调用。
+
+```text
+numen chat --session s1 --user u1 --role assistant --message "你好" [--governance governance.json]
+numen run start --session s1 --user u1 --role assistant [--governance governance.json]
+numen serve --addr 127.0.0.1:8787 --governance governance.json
+numen approval approve <approvalId> --by admin
+numen automation apply --source-trace <traceId> --user u1 --session s1 --role assistant --memory-writes '[{"category":"EVENT","content":"ok"}]'
+```
+
+治理配置样例见 `testdata/governance.json`；文件沙箱、记忆分类禁写、技能来源信任链、
+自动化白名单与审计门均由此配置驱动。
+
+竞态验证：`go test -race` 依赖 cgo；在支持 cgo 的 CI 上运行
+`CGO_ENABLED=1 go test -race ./...` 覆盖治理并发路径。
+
 ## Evaluation
 
 Evaluation runs golden cases against a live Agent as a black box, using `POST /v1/chat/stream` by default.

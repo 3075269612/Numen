@@ -45,6 +45,49 @@ func TestApplyRejectsMissingSource(t *testing.T) {
 	}
 }
 
+func TestApplySkipsUntrustedSkillSource(t *testing.T) {
+	mem, _ := memfile.New(t.TempDir())
+	skills := &fakeSkillStore{}
+	a := New(mem, skills)
+	a.SkillPolicy = skill.NewDefaultSkillWritePolicy()
+	a.Source = "tool"
+	review := skill.ExperienceReview{
+		SourceTraceID: "trace_1",
+		SkillWrites: []skill.SkillWritePlan{{
+			SkillID: "draft-skill", Name: "Draft", Description: "desc", Body: "body", SourceTraceID: "trace_1",
+		}},
+	}
+	res, err := a.Apply(review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SkillsWritten != 0 {
+		t.Fatalf("untrusted skill write landed: %+v", res)
+	}
+}
+
+func TestApplySkipsPrivacyViolatingSkill(t *testing.T) {
+	mem, _ := memfile.New(t.TempDir())
+	skills := &fakeSkillStore{}
+	a := New(mem, skills)
+	a.SkillPolicy = skill.NewDefaultSkillWritePolicy()
+	a.Source = skill.TrustedExperienceApplier
+	review := skill.ExperienceReview{
+		SourceTraceID: "trace_1",
+		SkillWrites: []skill.SkillWritePlan{{
+			SkillID: "draft-skill", Name: "Draft", Description: "desc",
+			Body: "use userId when calling", SourceTraceID: "trace_1",
+		}},
+	}
+	res, err := a.Apply(review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SkillsWritten != 0 {
+		t.Fatalf("privacy-violating skill landed: %+v", res)
+	}
+}
+
 type fakeSkillStore struct {
 	draftStatus skill.SkillStatus
 }

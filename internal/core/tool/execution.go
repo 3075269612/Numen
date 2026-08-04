@@ -8,6 +8,7 @@ type ToolExecutionRecord struct {
 	RunID               string         `json:"runId"`
 	SessionID           string         `json:"sessionId"`
 	UserID              string         `json:"userId"`
+	RoleID              string         `json:"roleId,omitempty"`
 	CallID              string         `json:"callId"`
 	ToolName            string         `json:"toolName"`
 	Status              ResultStatus   `json:"status"`

@@ -27,6 +27,11 @@ const (
 	EventStreamClientDisconnected  EventType = "STREAM_CLIENT_DISCONNECTED"
 	EventMcpBridgeRegistered       EventType = "MCP_BRIDGE_REGISTERED"
 	EventMcpBridgeRegistrationFail EventType = "MCP_BRIDGE_REGISTRATION_FAILED"
+	EventApprovalRequested         EventType = "APPROVAL_REQUESTED"
+	EventApprovalDecided           EventType = "APPROVAL_DECIDED"
+	EventAutomationWriteStarted    EventType = "AUTOMATION_WRITE_STARTED"
+	EventAutomationWriteFinished   EventType = "AUTOMATION_WRITE_FINISHED"
+	EventAutomationWriteDenied     EventType = "AUTOMATION_WRITE_DENIED"
 )
 
 // Trace is the observable record for runs, tools, permissions, and approvals.
@@ -35,6 +40,7 @@ type Trace struct {
 	RunID     string         `json:"runId"`
 	SessionID string         `json:"sessionId"`
 	UserID    string         `json:"userId"`
+	RoleID    string         `json:"roleId,omitempty"`
 	Step      int            `json:"step"`
 	EventType EventType      `json:"eventType"`
 	Payload   map[string]any `json:"payload,omitempty"`
