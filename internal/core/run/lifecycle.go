@@ -3,31 +3,13 @@ package run
 import (
 	"context"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
 	"numen/internal/core/approval"
 	"numen/internal/core/tool"
 )
-
-// Trace is the observable record for runs, tools, permissions, and approvals.
-type Trace struct {
-	TraceID   string         `json:"traceId"`
-	RunID     string         `json:"runId"`
-	SessionID string         `json:"sessionId"`
-	UserID    string         `json:"userId"`
-	Kind      string         `json:"kind"`
-	Action    string         `json:"action"`
-	Detail    map[string]any `json:"detail,omitempty"`
-	Timestamp time.Time      `json:"timestamp"`
-}
-
-// TraceStore persists and queries traces.
-type TraceStore interface {
-	Append(Trace) error
-	ListByRun(runID string) ([]Trace, error)
-	Get(traceID string) (Trace, error)
-}
 
 // Service orchestrates run lifecycle and tool dispatch.
 type Service struct {
@@ -96,7 +78,13 @@ func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, us
 	if err := s.Runs.Create(r); err != nil {
 		return Run{}, err
 	}
-	s.trace(r, "lifecycle", "run_started", nil)
+	if err := s.trace(r, EventRunStarted, map[string]any{}); err != nil {
+		log.Printf("trace write failed runId=%s sessionId=%s error=%s", r.RunID, r.SessionID, err)
+		r.Status = StatusFailed
+		r.Result = Result{Kind: "failed", Message: "trace write failed: " + err.Error()}
+		_ = s.Runs.Update(r)
+		return Run{}, fmt.Errorf("trace write failed: %w", err)
+	}
 	go s.execute(context.WithoutCancel(ctx), r, rt, tt, enabledTools)
 	return r, nil
 }
@@ -120,7 +108,6 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 	r.Status = StatusRunning
 	r.StartedAt = s.Now()
 	_ = s.Runs.Update(r)
-	s.trace(r, "lifecycle", "run_running", nil)
 
 	go func() {
 		ticker := time.NewTicker(100 * time.Millisecond)
@@ -139,6 +126,14 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 		}
 	}()
 
+	if err := s.trace(r, EventToolCallReceived, map[string]any{"count": len(r.ToolCalls)}); err != nil {
+		log.Printf("trace write failed runId=%s sessionId=%s error=%s", r.RunID, r.SessionID, err)
+		r.Status = StatusFailed
+		r.Result = Result{Kind: "failed", Message: "trace write failed: " + err.Error()}
+		_ = s.Runs.Update(r)
+		return
+	}
+
 	resp := s.Dispatcher.Dispatch(runCtx, tool.Request{
 		RunID:        string(r.RunID),
 		SessionID:    string(r.SessionID),
@@ -151,6 +146,9 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 	r.EndedAt = s.Now()
 
 	switch {
+	case resp.Err != nil:
+		r.Status = StatusFailed
+		r.Result = Result{Kind: "failed", Message: "tool dispatch failed: " + resp.Err.Error()}
 	case cancelled || runCtx.Err() == context.Canceled:
 		r.Status = StatusCancelled
 		r.Result = Result{Kind: "cancelled", Message: "run cancelled by user"}
@@ -165,7 +163,17 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 		r.Result = Result{Kind: "succeeded", Message: "run completed"}
 	}
 	_ = s.Runs.Update(r)
-	s.trace(r, "lifecycle", "run_finished", map[string]any{"status": string(r.Status)})
+	terminal := EventFinalResponse
+	if r.Status == StatusFailed || r.Status == StatusTimedOut || r.Status == StatusCancelled {
+		terminal = EventRunFailed
+	}
+	if err := s.trace(r, terminal, map[string]any{"status": string(r.Status)}); err != nil {
+		log.Printf("trace write failed runId=%s sessionId=%s error=%s", r.RunID, r.SessionID, err)
+		r.Status = StatusFailed
+		r.Result = Result{Kind: "failed", Message: "trace write failed: " + err.Error()}
+		_ = s.Runs.Update(r)
+		return
+	}
 	if s.OnRunFinished != nil {
 		s.OnRunFinished(r)
 	}
@@ -191,7 +199,7 @@ func (s *Service) Cancel(id ID) (Run, error) {
 	r.Result = Result{Kind: "cancelled", Message: "run cancelled by user"}
 	r.EndedAt = s.Now()
 	_ = s.Runs.Update(r)
-	s.trace(r, "lifecycle", "run_cancelled", nil)
+	_ = s.trace(r, EventRunInterrupted, map[string]any{"reason": "cancelled"})
 	return r, nil
 }
 
@@ -224,7 +232,7 @@ func (s *Service) Interrupt(id ID) (Run, error) {
 	r.Result = Result{Kind: "interrupted", Message: "run interrupted by user"}
 	r.EndedAt = s.Now()
 	_ = s.Runs.Update(r)
-	s.trace(r, "lifecycle", "run_interrupted", nil)
+	_ = s.trace(r, EventRunInterrupted, map[string]any{"reason": "interrupted"})
 	return r, nil
 }
 
@@ -258,7 +266,7 @@ func (s *Service) Recover() error {
 		if err := s.Runs.Update(r); err != nil {
 			return err
 		}
-		s.trace(r, "lifecycle", "run_crashed_recovered", nil)
+		_ = s.trace(r, EventRunFailed, map[string]any{"reason": "crashed_recovered"})
 	}
 	return nil
 }
@@ -273,18 +281,21 @@ func (s *Service) List() ([]Run, error) {
 	return s.Runs.List()
 }
 
-func (s *Service) trace(r Run, kind, action string, detail map[string]any) {
+func (s *Service) trace(r Run, eventType EventType, payload map[string]any) error {
 	if s.Traces == nil {
-		return
+		return nil
 	}
-	_ = s.Traces.Append(Trace{
+	return s.Traces.Append(Trace{
 		TraceID:   NewTraceID(),
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
-		Kind:      kind,
-		Action:    action,
-		Detail:    detail,
+		Step:      -1,
+		EventType: eventType,
+		Payload:   payload,
+		Kind:      "lifecycle",
+		Action:    string(eventType),
+		Detail:    payload,
 		Timestamp: s.Now(),
 	})
 }

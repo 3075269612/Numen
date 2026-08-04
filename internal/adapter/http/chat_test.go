@@ -42,13 +42,21 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		Sessions:     sessions,
 		Runs:         st.Runs,
 		Traces:       st.Traces,
+		Executions:   st.Executions,
 		Checkpoints:  defaultcompress.NewMemoryCheckpointStore(),
 		Compressor:   defaultcompress.New(),
 		Policy:       corectx.DefaultCompressionPolicy(),
 		MemoryWriter: nil,
 	}
 	rt := &agent.DefaultRuntime{Loop: loop, Runs: st.Runs, Traces: st.Traces, Sessions: sessions}
-	srv := New("127.0.0.1:0", &App{Runtime: rt, Runs: run.NewService(st.Runs, st.Traces, st.Approvals, d), Sessions: sessions, Mode: "memory"})
+	srv := New("127.0.0.1:0", &App{
+		Runtime:    rt,
+		Runs:       run.NewService(st.Runs, st.Traces, st.Approvals, d),
+		Traces:     st.Traces,
+		Executions: st.Executions,
+		Sessions:   sessions,
+		Mode:       "memory",
+	})
 	ts := httptest.NewServer(srv.Handler)
 	t.Cleanup(ts.Close)
 	return ts, st
@@ -81,6 +89,12 @@ func TestChatEndpointReturnsRun(t *testing.T) {
 	}
 	if data["finalMessage"] == nil {
 		t.Fatalf("finalMessage missing: %+v", data)
+	}
+	if data["usage"] == nil || data["reliability"] == nil {
+		t.Fatalf("usage/reliability missing: %+v", data)
+	}
+	if _, ok := data["reliability"].(map[string]any)["runDuration"].(string); !ok {
+		t.Fatalf("runDuration should be a string: %+v", data["reliability"])
 	}
 }
 

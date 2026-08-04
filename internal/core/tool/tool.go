@@ -37,9 +37,12 @@ type Result struct {
 type ResultStatus string
 
 const (
-	ResultSuccess ResultStatus = "SUCCESS"
-	ResultError   ResultStatus = "ERROR"
-	ResultDenied  ResultStatus = "DENIED"
+	ResultSuccess    ResultStatus = "SUCCESS"
+	ResultError      ResultStatus = "ERROR"
+	ResultDenied     ResultStatus = "DENIED"
+	ResultTimedOut   ResultStatus = "TIMED_OUT"
+	ResultCancelled  ResultStatus = "CANCELLED"
+	ResultUnfinished ResultStatus = "UNFINISHED"
 )
 
 func Success(data any) Result {
@@ -102,6 +105,7 @@ type Request struct {
 // Response carries the completed calls with structured results.
 type Response struct {
 	Calls []Call
+	Err   error
 }
 
 // Dispatcher runs calls as independent failable units.

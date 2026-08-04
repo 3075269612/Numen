@@ -101,7 +101,13 @@ func TestTraceCompleteness(t *testing.T) {
 		}
 		counts[tr.Kind]++
 	}
-	if counts["lifecycle"] < 3 || counts["tool"] != 2 || counts["permission"] < 2 || counts["approval"] < 2 {
+	finished := 0
+	for _, tr := range traces {
+		if tr.EventType == run.EventToolExecutionFinished {
+			finished++
+		}
+	}
+	if counts["lifecycle"] < 3 || finished != 2 || counts["permission"] < 2 || counts["approval"] < 2 {
 		t.Fatalf("trace kinds incomplete: %+v", counts)
 	}
 }

@@ -33,7 +33,11 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, status approval.
 	}
 	req, err := adapterapproval.Decide(s.App.Approvals, s.App.Traces, id, by, status, s.Now)
 	if err != nil {
-		writeError(w, http.StatusConflict, "conflict", "APPROVAL_DECIDE_FAILED", err.Error())
+		runID := ""
+		if existing, gerr := s.App.Approvals.Get(id); gerr == nil {
+			runID = existing.RunID
+		}
+		writeError(w, http.StatusConflict, "conflict", "APPROVAL_DECIDE_FAILED", err.Error(), runID)
 		return
 	}
 	writeSuccess(w, http.StatusOK, req)

@@ -58,3 +58,36 @@ func TestFileExecutionStoreCRUDAndRecovery(t *testing.T) {
 		t.Fatalf("recovered record mismatch: %+v", got)
 	}
 }
+
+func TestFileExecutionStoreEnrichedAndPaged(t *testing.T) {
+	root := t.TempDir()
+	st, err := file.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 1; i <= 3; i++ {
+		if err := st.Executions.Record(tool.ToolExecutionRecord{
+			RecordID:            "rec_" + string(rune('0'+i)),
+			RunID:               "r1",
+			SessionID:           "s1",
+			CallID:              "c" + string(rune('0'+i)),
+			ToolName:            "calculator",
+			Status:              tool.ResultSuccess,
+			Arguments:           map[string]any{"expression": i},
+			ModelVisibleContent: "3",
+			StartedAt:           now,
+			FinishedAt:          now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := st.Executions.FindByRun("r1", tool.ToolQuery{Page: 1, PageSize: 2})
+	if err != nil || len(page) != 2 {
+		t.Fatalf("paged query failed: %v %+v", err, page)
+	}
+	rec, err := st.Executions.FindByCall("c2")
+	if err != nil || rec.Arguments["expression"] != float64(2) || rec.ModelVisibleContent != "3" {
+		t.Fatalf("enriched record mismatch: %v %+v", err, rec)
+	}
+}

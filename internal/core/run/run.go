@@ -98,6 +98,11 @@ type Run struct {
 	MaxToolCalls       int         `json:"maxToolCalls,omitempty"`
 	ModelCallCount     int         `json:"modelCallCount,omitempty"`
 	ToolCallCount      int         `json:"toolCallCount,omitempty"`
+	InputTokens        int         `json:"inputTokens,omitempty"`
+	OutputTokens       int         `json:"outputTokens,omitempty"`
+	ToolSuccessCount   int         `json:"toolSuccessCount,omitempty"`
+	ToolFailureCount   int         `json:"toolFailureCount,omitempty"`
+	ToolDeniedCount    int         `json:"toolDeniedCount,omitempty"`
 	ResumedFromRunID   ID          `json:"resumedFromRunId,omitempty"`
 	CancelledPermanent bool        `json:"cancelledPermanent,omitempty"`
 }

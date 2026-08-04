@@ -73,6 +73,7 @@ type app struct {
 	compressor    corectx.ContextCompressor
 	modelClient   corectx.ModelClient
 	runtime       *agent.DefaultRuntime
+	scheduler     *reviewadapter.Scheduler
 }
 
 func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
@@ -196,19 +197,8 @@ func buildApp(cfg appConfig) (*app, error) {
 	}
 
 	if len(cfg.McpServers) > 0 {
-		if cfg.McpHandlerFactory == nil {
-			return nil, fmt.Errorf("MCP transport not implemented this phase; handler factory required to register tools")
-		}
-		for _, server := range cfg.McpServers {
-			if !server.Enabled {
-				continue
-			}
-			if err := server.Validate(); err != nil {
-				return nil, fmt.Errorf("invalid MCP server %q: %w", server.ServerID, err)
-			}
-			if err := adaptermcp.Register(reg, server, cfg.McpDescriptors, cfg.McpHandlerFactory); err != nil {
-				return nil, err
-			}
+		if err := registerMcpServers(reg, st.Traces, cfg.McpServers, cfg.McpDescriptors, cfg.McpHandlerFactory); err != nil {
+			return nil, err
 		}
 	}
 
@@ -243,6 +233,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		Sessions:     sessions,
 		Runs:         st.Runs,
 		Traces:       st.Traces,
+		Executions:   st.Executions,
 		Checkpoints:  checkpoints,
 		Compressor:   compressor,
 		Policy:       corectx.DefaultCompressionPolicy(),
@@ -277,5 +268,56 @@ func buildApp(cfg appConfig) (*app, error) {
 		compressor:    compressor,
 		modelClient:   modelClient,
 		runtime:       rt,
+		scheduler:     scheduler,
 	}, nil
+}
+
+func registerMcpServers(reg *tool.Registry, traces run.TraceStore, servers []coremcp.ServerConfig, descriptors []coremcp.ToolDescriptor, newHandler func(tool.Definition) tool.Tool) error {
+	if newHandler == nil {
+		for _, server := range servers {
+			if !server.Enabled {
+				continue
+			}
+			_ = traces.Append(run.Trace{
+				TraceID:   run.NewTraceID(),
+				Step:      -1,
+				EventType: run.EventMcpBridgeRegistrationFail,
+				Payload:   map[string]any{"serverId": server.ServerID, "error": "MCP handler factory required"},
+				Kind:      "mcp",
+				Action:    "mcp_bridge_registration_failed",
+				Timestamp: time.Now(),
+			})
+		}
+		return fmt.Errorf("MCP transport not implemented this phase; handler factory required to register tools")
+	}
+	for _, server := range servers {
+		if !server.Enabled {
+			continue
+		}
+		if err := server.Validate(); err != nil {
+			return fmt.Errorf("invalid MCP server %q: %w", server.ServerID, err)
+		}
+		if err := adaptermcp.Register(reg, server, descriptors, newHandler); err != nil {
+			_ = traces.Append(run.Trace{
+				TraceID:   run.NewTraceID(),
+				Step:      -1,
+				EventType: run.EventMcpBridgeRegistrationFail,
+				Payload:   map[string]any{"serverId": server.ServerID, "error": err.Error()},
+				Kind:      "mcp",
+				Action:    "mcp_bridge_registration_failed",
+				Timestamp: time.Now(),
+			})
+			return err
+		}
+		_ = traces.Append(run.Trace{
+			TraceID:   run.NewTraceID(),
+			Step:      -1,
+			EventType: run.EventMcpBridgeRegistered,
+			Payload:   map[string]any{"serverId": server.ServerID, "toolCount": len(descriptors)},
+			Kind:      "mcp",
+			Action:    "mcp_bridge_registered",
+			Timestamp: time.Now(),
+		})
+	}
+	return nil
 }

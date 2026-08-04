@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ type ConversationLoop struct {
 	Sessions     corectx.SessionStore
 	Runs         run.RunStore
 	Traces       run.TraceStore
+	Executions   tool.ToolExecutionStore
 	Checkpoints  corectx.ContextCheckpointStore
 	Compressor   corectx.ContextCompressor
 	Policy       corectx.CompressionPolicy
@@ -40,11 +43,14 @@ func (l *ConversationLoop) now() time.Time {
 func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *InterruptSignal, input ChatInput) (RunResult, error) {
 	if input.EventSink != nil {
 		input.EventSink = newEventSinkGuard(input.EventSink, func(err error) {
-			l.trace(r, "lifecycle", "stream_client_disconnected", map[string]any{"error": err.Error()})
+			_, _ = l.recordTrace(r, run.EventStreamClientDisconnected, map[string]any{"error": err.Error()})
 		})
 	}
 	l.setStage(r, run.StageStarted)
 	_ = l.emit(ctx, input, r, EventStart, map[string]any{"runId": r.RunID, "sessionId": r.SessionID})
+	if err := l.trace(ctx, input, r, run.EventRunStarted, map[string]any{}); err != nil {
+		return l.fail(ctx, input, r, err)
+	}
 
 	history, err := l.Sessions.LoadMessages(string(r.SessionID))
 	if err != nil {
@@ -52,6 +58,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 	}
 
 	var totalInput, totalOutput int
+	var toolSuccess, toolFailure, toolDenied int
 	lastInputTokens := 0
 
 	for {
@@ -71,14 +78,20 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		if err != nil {
 			return l.fail(ctx, input, r, err)
 		}
-		l.trace(r, "lifecycle", "prompt_built", map[string]any{"tokenEstimate": promptRes.TokenEstimate})
+		if err := l.trace(ctx, input, r, run.EventPromptBuilt, map[string]any{"tokenEstimate": promptRes.TokenEstimate}); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
 
 		if signal.IsInterrupted() {
 			return l.finishInterrupted(ctx, input, r, signal)
 		}
 
 		l.setStage(r, run.StageModelRequested)
-		l.trace(r, "lifecycle", "model_requested", map[string]any{"modelCallCount": r.ModelCallCount})
+		if err := l.trace(ctx, input, r, run.EventModelRequested, map[string]any{"modelCallCount": r.ModelCallCount}); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
+		modelStartedAt := l.now()
+		var firstTokenAt time.Time
 
 		var resp corectx.ChatResponse
 		if input.EventSink != nil {
@@ -86,6 +99,9 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				Messages: promptRes.Messages,
 				Stream:   true,
 			}, func(d corectx.StreamDelta) error {
+				if firstTokenAt.IsZero() {
+					firstTokenAt = l.now()
+				}
 				if signal.IsInterrupted() {
 					return fmt.Errorf("interrupted")
 				}
@@ -102,21 +118,41 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		}
 
 		r.ModelCallCount++
+		r.InputTokens = totalInput
+		r.OutputTokens = totalOutput
 		l.setStage(r, run.StageModelResponded)
 		totalInput += resp.Usage.InputTokens
 		totalOutput += resp.Usage.OutputTokens
 		if resp.Usage.InputTokens > 0 {
 			lastInputTokens = resp.Usage.InputTokens
 		}
-		l.trace(r, "lifecycle", "model_responded", map[string]any{
-			"inputTokens":  resp.Usage.InputTokens,
-			"outputTokens": resp.Usage.OutputTokens,
-			"toolCalls":    len(resp.ToolCalls),
-		})
+		totalLatency := l.now().Sub(modelStartedAt)
+		firstLatency := totalLatency
+		if !firstTokenAt.IsZero() {
+			firstLatency = firstTokenAt.Sub(modelStartedAt)
+		}
+		if err := l.trace(ctx, input, r, run.EventModelResponded, map[string]any{
+			"inputTokens":         resp.Usage.InputTokens,
+			"outputTokens":        resp.Usage.OutputTokens,
+			"toolCalls":           len(resp.ToolCalls),
+			"firstTokenLatencyMs": firstLatency.Milliseconds(),
+			"totalLatencyMs":      totalLatency.Milliseconds(),
+		}); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
 
 		if len(resp.ToolCalls) > 0 {
 			l.setStage(r, run.StageToolCallReceived)
-			l.trace(r, "lifecycle", "tool_call_received", map[string]any{"count": len(resp.ToolCalls)})
+			if invalid := validateToolCalls(resp.ToolCalls); invalid != nil {
+				_ = l.trace(ctx, input, r, run.EventToolCallParsed, map[string]any{"valid": false, "error": invalid.Error()})
+				return l.fail(ctx, input, r, invalid)
+			}
+			if err := l.trace(ctx, input, r, run.EventToolCallParsed, map[string]any{"count": len(resp.ToolCalls)}); err != nil {
+				return l.fail(ctx, input, r, err)
+			}
+			if err := l.trace(ctx, input, r, run.EventToolCallReceived, map[string]any{"count": len(resp.ToolCalls)}); err != nil {
+				return l.fail(ctx, input, r, err)
+			}
 			for _, tc := range resp.ToolCalls {
 				_ = l.emit(ctx, input, r, EventToolCall, map[string]any{
 					"id": tc.ID, "name": tc.Name, "arguments": tc.Arguments,
@@ -154,13 +190,15 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				for i := range calls {
 					calls[i].Status = tool.CallUnfinished
 				}
+				if err := l.recordUnfinishedExecutions(string(r.RunID), string(r.SessionID), string(r.UserID), calls); err != nil {
+					return l.fail(ctx, input, r, err)
+				}
 				r.ToolCalls = append(r.ToolCalls, calls...)
 				l.update(r)
 				return l.finishInterrupted(ctx, input, r, signal)
 			}
 
 			l.setStage(r, run.StageToolExecutionStarted)
-			l.trace(r, "tool", "tool_execution_started", map[string]any{"count": len(calls)})
 			dispatched := l.Dispatcher.Dispatch(ctx, tool.Request{
 				RunID:        string(r.RunID),
 				SessionID:    string(r.SessionID),
@@ -169,22 +207,29 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				EnabledTools: input.EnabledTools,
 				Calls:        calls,
 			})
+			if dispatched.Err != nil {
+				return l.fail(ctx, input, r, fmt.Errorf("tool dispatch failed: %w", dispatched.Err))
+			}
 			r.ToolCallCount += len(dispatched.Calls)
 			r.ToolCalls = append(r.ToolCalls, dispatched.Calls...)
 			l.setStage(r, run.StageToolExecutionFinished)
-			l.trace(r, "tool", "tool_execution_finished", map[string]any{"count": len(dispatched.Calls)})
 
 			for _, c := range dispatched.Calls {
+				switch c.Result.Status {
+				case tool.ResultSuccess:
+					toolSuccess++
+					r.ToolSuccessCount++
+				case tool.ResultDenied:
+					toolDenied++
+					r.ToolDeniedCount++
+				default:
+					toolFailure++
+					r.ToolFailureCount++
+				}
 				_ = l.emit(ctx, input, r, EventToolResult, map[string]any{
 					"callId": c.CallID, "toolName": c.ToolName, "status": c.Result.Status,
 					"content": c.Result.Content, "code": c.Result.Code,
 				})
-				if c.Result.Status == tool.ResultDenied {
-					l.setStage(r, run.StagePermissionDenied)
-					l.trace(r, "permission", "permission_denied", map[string]any{
-						"tool": c.ToolName, "callId": c.CallID, "message": c.Result.Message,
-					})
-				}
 				content := c.Result.Content
 				if content == "" {
 					content = c.Result.Message
@@ -220,9 +265,11 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				l.Checkpoints,
 			); cerr == nil && res.Compressed {
 				l.setStage(r, run.StageContextCompressed)
-				l.trace(r, "context", "context_compressed", map[string]any{
+				if err := l.trace(ctx, input, r, run.EventContextCompressed, map[string]any{
 					"checkpointId": checkpointID(res.Checkpoint),
-				})
+				}); err != nil {
+					return l.fail(ctx, input, r, err)
+				}
 			}
 		}
 
@@ -239,21 +286,37 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 			return l.fail(ctx, input, r, err)
 		}
 		l.setStage(r, run.StageSessionPersisted)
-		l.trace(r, "lifecycle", "session_persisted", nil)
+		if err := l.trace(ctx, input, r, run.EventSessionPersisted, nil); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
 
 		r.Status = run.StatusSucceeded
 		r.Result = run.Result{Kind: "succeeded", Message: "run completed"}
 		r.EndedAt = l.now()
 		l.setStage(r, run.StageFinalResponse)
-		l.trace(r, "lifecycle", "final_response", map[string]any{"contentLength": len(resp.Content)})
+		usage := corectx.UsageInfo{InputTokens: totalInput, OutputTokens: totalOutput}
+		r.InputTokens = totalInput
+		r.OutputTokens = totalOutput
+		reliability := corectx.ReliabilitySignals{
+			ModelCallCount:   r.ModelCallCount,
+			ToolSuccessCount: toolSuccess,
+			ToolFailureCount: toolFailure,
+			ToolDeniedCount:  toolDenied,
+			RunDuration:      corectx.Duration(l.runDuration(r)),
+		}
+		if err := l.trace(ctx, input, r, run.EventFinalResponse, map[string]any{"contentLength": len(resp.Content)}); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
 		_ = l.emit(ctx, input, r, EventDone, map[string]any{
-			"runId": r.RunID, "status": r.Status, "result": r.Result,
+			"runId": r.RunID, "sessionId": r.SessionID, "status": r.Status, "result": r.Result,
+			"usage": usage, "reliability": reliability,
 		})
 
 		return RunResult{
 			Run:          *r,
 			FinalMessage: finalMsg,
-			Usage:        corectx.UsageInfo{InputTokens: totalInput, OutputTokens: totalOutput},
+			Usage:        usage,
+			Reliability:  reliability,
 		}, nil
 	}
 }
@@ -264,7 +327,9 @@ func (l *ConversationLoop) finishInterrupted(ctx context.Context, input ChatInpu
 	r.Result = run.Result{Kind: "interrupted", Message: "run interrupted by user"}
 	r.EndedAt = l.now()
 	l.update(r)
-	l.trace(r, "lifecycle", "run_interrupted", map[string]any{"mode": signal.Mode()})
+	if err := l.trace(ctx, input, r, run.EventRunInterrupted, map[string]any{"mode": signal.Mode()}); err != nil {
+		return l.fail(ctx, input, r, err)
+	}
 	reason := "interrupted"
 	if signal.Mode() == InterruptModeCancel {
 		reason = "canceled"
@@ -274,7 +339,7 @@ func (l *ConversationLoop) finishInterrupted(ctx context.Context, input ChatInpu
 	_ = l.emit(ctx, input, r, EventError, map[string]any{
 		"code": CodeInterrupted, "reason": reason, "runId": r.RunID,
 	})
-	return RunResult{Run: *r}, nil
+	return l.resultWithStats(r), nil
 }
 
 func (l *ConversationLoop) finishBudget(ctx context.Context, input ChatInput, r *run.Run, kind string) (RunResult, error) {
@@ -283,24 +348,73 @@ func (l *ConversationLoop) finishBudget(ctx context.Context, input ChatInput, r 
 	r.Result = run.Result{Kind: "budget_exceeded", Message: "iteration budget exceeded: " + kind + " calls"}
 	r.EndedAt = l.now()
 	l.update(r)
-	l.trace(r, "lifecycle", "budget_exceeded", map[string]any{"kind": kind})
+	if err := l.trace(ctx, input, r, run.EventBudgetExceeded, map[string]any{"kind": kind}); err != nil {
+		return l.fail(ctx, input, r, err)
+	}
 	_ = l.emit(ctx, input, r, EventError, map[string]any{
 		"code": CodeBudgetExceeded, "reason": "budget_exceeded", "kind": kind,
 	})
-	return RunResult{Run: *r}, nil
+	return l.resultWithStats(r), nil
 }
 
 func (l *ConversationLoop) fail(ctx context.Context, input ChatInput, r *run.Run, err error) (RunResult, error) {
+	log.Printf("run failed runId=%s sessionId=%s error=%s", r.RunID, r.SessionID, err)
 	r.Status = run.StatusFailed
 	r.Stage = run.StageFailed
 	r.Result = run.Result{Kind: "failed", Message: err.Error()}
 	r.EndedAt = l.now()
 	l.update(r)
-	l.trace(r, "lifecycle", "run_failed", map[string]any{"error": err.Error()})
+	_ = l.trace(ctx, input, r, run.EventRunFailed, map[string]any{"error": err.Error()})
 	_ = l.emit(ctx, input, r, EventError, map[string]any{
 		"code": CodeModelCallFailed, "reason": "failed", "message": err.Error(),
 	})
-	return RunResult{Run: *r}, nil
+	return l.resultWithStats(r), nil
+}
+
+func (l *ConversationLoop) resultWithStats(r *run.Run) RunResult {
+	return RunResult{
+		Run: *r,
+		Usage: corectx.UsageInfo{
+			InputTokens:  r.InputTokens,
+			OutputTokens: r.OutputTokens,
+		},
+		Reliability: corectx.ReliabilitySignals{
+			ModelCallCount:   r.ModelCallCount,
+			ToolSuccessCount: r.ToolSuccessCount,
+			ToolFailureCount: r.ToolFailureCount,
+			ToolDeniedCount:  r.ToolDeniedCount,
+			RunDuration:      corectx.Duration(l.runDuration(r)),
+		},
+	}
+}
+
+func (l *ConversationLoop) runDuration(r *run.Run) time.Duration {
+	if r.StartedAt.IsZero() {
+		return 0
+	}
+	return l.now().Sub(r.StartedAt)
+}
+
+func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID string, calls []tool.Call) error {
+	if l.Executions == nil {
+		return nil
+	}
+	for _, c := range calls {
+		if err := l.Executions.Record(tool.ToolExecutionRecord{
+			RecordID:  "rec_" + run.NewTraceID(),
+			RunID:     runID,
+			SessionID: sessionID,
+			UserID:    userID,
+			CallID:    c.CallID,
+			ToolName:  c.ToolName,
+			Status:    tool.ResultUnfinished,
+			Arguments: c.Input,
+			TraceID:   c.TraceID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *ConversationLoop) setStage(r *run.Run, stage run.Stage) {
@@ -314,20 +428,91 @@ func (l *ConversationLoop) update(r *run.Run) {
 	}
 }
 
-func (l *ConversationLoop) trace(r *run.Run, kind, action string, detail map[string]any) {
-	if l.Traces == nil {
-		return
+func (l *ConversationLoop) trace(ctx context.Context, input ChatInput, r *run.Run, eventType run.EventType, payload map[string]any) error {
+	tr, err := l.recordTrace(r, eventType, payload)
+	if err != nil {
+		return err
 	}
-	_ = l.Traces.Append(run.Trace{
+	_ = l.emit(ctx, input, r, EventTrace, traceToMap(tr))
+	return nil
+}
+
+func (l *ConversationLoop) recordTrace(r *run.Run, eventType run.EventType, payload map[string]any) (run.Trace, error) {
+	if l.Traces == nil {
+		return run.Trace{}, nil
+	}
+	tr := run.Trace{
 		TraceID:   run.NewTraceID(),
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
-		Kind:      kind,
-		Action:    action,
-		Detail:    detail,
+		Step:      -1,
+		EventType: eventType,
+		Payload:   payload,
+		Kind:      "lifecycle",
+		Action:    traceAction(eventType),
+		Detail:    payload,
 		Timestamp: l.now(),
-	})
+	}
+	if err := l.Traces.Append(tr); err != nil {
+		return run.Trace{}, err
+	}
+	return tr, nil
+}
+
+func traceAction(eventType run.EventType) string {
+	switch eventType {
+	case run.EventRunStarted:
+		return "run_started"
+	case run.EventPromptBuilt:
+		return "prompt_built"
+	case run.EventModelRequested:
+		return "model_requested"
+	case run.EventModelResponded:
+		return "model_responded"
+	case run.EventToolCallParsed:
+		return "tool_call_parsed"
+	case run.EventToolCallReceived:
+		return "tool_call_received"
+	case run.EventToolExecutionStarted:
+		return "tool_execution_started"
+	case run.EventToolExecutionFinished:
+		return "tool_execution_finished"
+	case run.EventToolExecutionFailed:
+		return "tool_execution_failed"
+	case run.EventPermissionDenied:
+		return "permission_denied"
+	case run.EventContextCompressed:
+		return "context_compressed"
+	case run.EventSessionPersisted:
+		return "session_persisted"
+	case run.EventBackgroundReviewStarted:
+		return "review_started"
+	case run.EventBackgroundReviewFinished:
+		return "review_finished"
+	case run.EventFinalResponse:
+		return "final_response"
+	case run.EventRunFailed:
+		return "run_failed"
+	case run.EventRunInterrupted:
+		return "run_interrupted"
+	case run.EventBudgetExceeded:
+		return "budget_exceeded"
+	case run.EventStreamClientDisconnected:
+		return "stream_client_disconnected"
+	default:
+		return string(eventType)
+	}
+}
+
+func traceToMap(tr run.Trace) map[string]any {
+	b, _ := json.Marshal(tr)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out
 }
 
 func (l *ConversationLoop) emit(ctx context.Context, input ChatInput, r *run.Run, eventType EventType, payload map[string]any) error {
@@ -344,6 +529,18 @@ func (l *ConversationLoop) emit(ctx context.Context, input ChatInput, r *run.Run
 
 func newCallID() string {
 	return fmt.Sprintf("call_%s", run.NewTraceID())
+}
+
+func validateToolCalls(calls []corectx.ToolCall) error {
+	for _, c := range calls {
+		if c.ID == "" {
+			return fmt.Errorf("tool call missing id")
+		}
+		if c.Name == "" {
+			return fmt.Errorf("tool call %q missing name", c.ID)
+		}
+	}
+	return nil
 }
 
 func checkpointID(cp *corectx.ContextCheckpoint) string {

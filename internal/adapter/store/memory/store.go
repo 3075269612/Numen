@@ -74,27 +74,33 @@ func (s *RunStore) Update(r run.Run) error {
 
 // TraceStore is the in-memory trace persistence.
 type TraceStore struct {
-	mu     sync.RWMutex
-	traces map[string]run.Trace
-	byRun  map[string][]string
+	mu        sync.RWMutex
+	traces    map[string]run.Trace
+	byRun     map[string][]string
+	bySession map[string][]string
 }
 
 func NewTraceStore() *TraceStore {
 	return &TraceStore{
-		traces: map[string]run.Trace{},
-		byRun:  map[string][]string{},
+		traces:    map[string]run.Trace{},
+		byRun:     map[string][]string{},
+		bySession: map[string][]string{},
 	}
 }
 
 func (s *TraceStore) Append(t run.Trace) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if t.Step < 0 {
+		t.Step = len(s.byRun[t.RunID])
+	}
 	s.traces[t.TraceID] = t
 	s.byRun[t.RunID] = append(s.byRun[t.RunID], t.TraceID)
+	s.bySession[t.SessionID] = append(s.bySession[t.SessionID], t.TraceID)
 	return nil
 }
 
-func (s *TraceStore) ListByRun(runID string) ([]run.Trace, error) {
+func (s *TraceStore) ListByRun(runID string, query ...run.TraceQuery) ([]run.Trace, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	ids := s.byRun[runID]
@@ -104,7 +110,26 @@ func (s *TraceStore) ListByRun(runID string) ([]run.Trace, error) {
 			out = append(out, t)
 		}
 	}
-	return out, nil
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
+}
+
+func (s *TraceStore) ListBySession(sessionID string, query ...run.TraceQuery) ([]run.Trace, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ids := s.bySession[sessionID]
+	out := make([]run.Trace, 0, len(ids))
+	for _, id := range ids {
+		if t, ok := s.traces[id]; ok {
+			out = append(out, t)
+		}
+	}
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
 }
 
 func (s *TraceStore) Get(traceID string) (run.Trace, error) {

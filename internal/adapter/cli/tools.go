@@ -17,13 +17,14 @@ func (a *App) ToolsList(user, session, runID string, runList []string) {
 }
 
 // ToolsExecutions prints tool execution records for the given filters.
-func (a *App) ToolsExecutions(runID, sessionID, toolName, callID string) {
+func (a *App) ToolsExecutions(runID, sessionID, toolName, callID string, page, pageSize int) {
 	if a.Executions == nil {
 		Failure("tool_error", "EXECUTIONS_UNAVAILABLE", "execution store not configured")
 		return
 	}
 	var records []tool.ToolExecutionRecord
 	var err error
+	query := tool.ToolQuery{Page: page, PageSize: pageSize}
 	switch {
 	case callID != "":
 		var r tool.ToolExecutionRecord
@@ -51,7 +52,8 @@ func (a *App) ToolsExecutions(runID, sessionID, toolName, callID string) {
 		Failure("not_found", "EXECUTIONS_NOT_FOUND", err.Error())
 		return
 	}
-	Success(map[string]any{"records": records})
+	pageResult := tool.PageToolRecords(records, query)
+	Success(map[string]any{"records": pageResult.Items, "page": pageResult.Page, "pageSize": pageResult.PageSize, "total": pageResult.Total})
 }
 
 func filterExecutions(records []tool.ToolExecutionRecord, sessionID, toolName string) []tool.ToolExecutionRecord {

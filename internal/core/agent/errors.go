@@ -9,6 +9,8 @@ const (
 	CodeInterrupted         = "INTERRUPTED"
 	CodeStreamDisconnected  = "STREAM_CLIENT_DISCONNECTED"
 	CodeResumeInheritFailed = "RESUME_INHERIT_FAILED"
+	CodeTraceWriteFailed    = "TRACE_WRITE_FAILED"
+	CodePaginationInvalid   = "PAGINATION_INVALID"
 )
 
 // Error is a structured agent-domain error.

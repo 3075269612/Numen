@@ -29,7 +29,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.SessionID == "" || body.UserID == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required")
+		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required", "", body.SessionID)
 		return
 	}
 	res, err := s.App.Runtime.Chat(r.Context(), agent.ChatInput{
@@ -47,14 +47,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			if ae.Code == agent.CodeRunActiveConflict || ae.Code == agent.CodeResumeInvalid {
 				status = http.StatusConflict
 			}
-			writeError(w, status, "conflict", ae.Code, ae.Message)
+			writeError(w, status, "conflict", ae.Code, ae.Message, "", body.SessionID)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "invalid", "CHAT_FAILED", err.Error())
+		writeError(w, http.StatusInternalServerError, "invalid", "CHAT_FAILED", err.Error(), "", body.SessionID)
 		return
 	}
 	data := runView(res.Run, s.App.Mode)
 	data["finalMessage"] = res.FinalMessage
 	data["usage"] = res.Usage
+	data["reliability"] = res.Reliability
 	writeSuccess(w, http.StatusOK, data)
 }

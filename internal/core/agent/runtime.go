@@ -23,6 +23,7 @@ type RunResult struct {
 	Run          run.Run
 	FinalMessage corectx.Message
 	Usage        corectx.UsageInfo
+	Reliability  corectx.ReliabilitySignals
 }
 
 // AgentRuntime is the single execution entry shared by chat and SSE.

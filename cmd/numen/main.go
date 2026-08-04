@@ -30,6 +30,8 @@ func main() {
 		err = approvalCmd(os.Args[2:])
 	case "trace":
 		err = traceCmd(os.Args[2:])
+	case "traces":
+		err = tracesCmd(os.Args[2:])
 	case "tools":
 		err = toolsCmd(os.Args[2:])
 	case "artifact":
@@ -57,7 +59,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|tools|artifact|sessions|context|memory|skills|reviews|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -275,6 +277,8 @@ func runTraces(args []string) error {
 	fs := flag.NewFlagSet("run traces", flag.ContinueOnError)
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	page := fs.Int("page", 1, "page number")
+	pageSize := fs.Int("page-size", 100, "page size (max 500)")
 	flags, pos := splitArgs(args)
 	if err := fs.Parse(flags); err != nil {
 		return err
@@ -291,7 +295,7 @@ func runTraces(args []string) error {
 		return err
 	}
 	app := cliApp(a)
-	app.RunTraces(id)
+	app.RunTraces(id, *page, *pageSize)
 	return nil
 }
 
@@ -361,6 +365,30 @@ func traceCmd(args []string) error {
 	return nil
 }
 
+func tracesCmd(args []string) error {
+	if len(args) < 1 || args[0] != "session" {
+		return fmt.Errorf("usage: numen traces session <sessionId> [--page 1] [--page-size 100]")
+	}
+	fs := flag.NewFlagSet("traces session", flag.ContinueOnError)
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	page := fs.Int("page", 1, "page number")
+	pageSize := fs.Int("page-size", 100, "page size (max 500)")
+	flags, pos := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return fmt.Errorf("sessionId required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).SessionTraces(pos[0], *page, *pageSize)
+	return nil
+}
+
 func toolsCmd(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("tools subcommand required: list|executions")
@@ -403,6 +431,8 @@ func toolsExecutions(args []string) error {
 	session := fs.String("session", "", "session id")
 	toolName := fs.String("tool", "", "tool name")
 	callID := fs.String("call", "", "call id")
+	page := fs.Int("page", 1, "page number")
+	pageSize := fs.Int("page-size", 100, "page size (max 500)")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	if err := fs.Parse(args); err != nil {
@@ -413,7 +443,7 @@ func toolsExecutions(args []string) error {
 		return err
 	}
 	app := cliApp(a)
-	app.ToolsExecutions(*runID, *session, *toolName, *callID)
+	app.ToolsExecutions(*runID, *session, *toolName, *callID, *page, *pageSize)
 	return nil
 }
 
@@ -480,24 +510,25 @@ func serveCmd(args []string) error {
 		return err
 	}
 	srv := httpapi.New(*addr, &httpapi.App{
-		Runs:          a.svc,
-		Traces:        a.stores.Traces,
-		Approvals:     a.stores.Approvals,
-		Executions:    a.executions,
-		Artifacts:     a.artifacts,
-		Registry:      a.registry,
-		Enablement:    a.enablement,
-		Mode:          a.stores.Mode,
-		Sessions:      a.sessions,
-		Checkpoints:   a.checkpoints,
-		Memories:      a.memories,
-		MemoryWriter:  a.memoryWriter,
-		Skills:        a.skillsStore,
-		Reviews:       a.reviews,
-		PromptBuilder: a.promptBuilder,
-		Compressor:    a.compressor,
-		ModelClient:   a.modelClient,
-		Runtime:       a.runtime,
+		Runs:            a.svc,
+		Traces:          a.stores.Traces,
+		Approvals:       a.stores.Approvals,
+		Executions:      a.executions,
+		Artifacts:       a.artifacts,
+		Registry:        a.registry,
+		Enablement:      a.enablement,
+		Mode:            a.stores.Mode,
+		Sessions:        a.sessions,
+		Checkpoints:     a.checkpoints,
+		Memories:        a.memories,
+		MemoryWriter:    a.memoryWriter,
+		Skills:          a.skillsStore,
+		Reviews:         a.reviews,
+		PromptBuilder:   a.promptBuilder,
+		Compressor:      a.compressor,
+		ModelClient:     a.modelClient,
+		Runtime:         a.runtime,
+		ReviewScheduler: a.scheduler,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()

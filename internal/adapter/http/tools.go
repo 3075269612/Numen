@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"numen/internal/core/tool"
 )
@@ -33,8 +34,12 @@ func (s *Server) handleToolExecutions(w http.ResponseWriter, r *http.Request) {
 	sessionID := q.Get("sessionId")
 	toolName := q.Get("tool")
 	callID := q.Get("callId")
+	execQuery, err := toolExecQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid", "PAGINATION_INVALID", err.Error())
+		return
+	}
 	var records []tool.ToolExecutionRecord
-	var err error
 	switch {
 	case callID != "":
 		var rec tool.ToolExecutionRecord
@@ -62,7 +67,8 @@ func (s *Server) handleToolExecutions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "EXECUTIONS_NOT_FOUND", err.Error())
 		return
 	}
-	writeSuccess(w, http.StatusOK, map[string]any{"records": records})
+	page := tool.PageToolRecords(records, execQuery)
+	writeSuccess(w, http.StatusOK, map[string]any{"records": page.Items, "page": page.Page, "pageSize": page.PageSize, "total": page.Total})
 }
 
 func filterRecords(records []tool.ToolExecutionRecord, sessionID, toolName string) []tool.ToolExecutionRecord {
@@ -77,4 +83,22 @@ func filterRecords(records []tool.ToolExecutionRecord, sessionID, toolName strin
 		out = append(out, r)
 	}
 	return out
+}
+
+func toolExecQuery(r *http.Request) (tool.ToolQuery, error) {
+	q := r.URL.Query()
+	page := 1
+	pageSize := 100
+	var err error
+	if v := q.Get("page"); v != "" {
+		if page, err = strconv.Atoi(v); err != nil || page < 1 {
+			return tool.ToolQuery{}, errInvalidPagination("page")
+		}
+	}
+	if v := q.Get("pageSize"); v != "" {
+		if pageSize, err = strconv.Atoi(v); err != nil || pageSize < 1 || pageSize > 500 {
+			return tool.ToolQuery{}, errInvalidPagination("pageSize")
+		}
+	}
+	return tool.ToolQuery{Page: page, PageSize: pageSize}, nil
 }

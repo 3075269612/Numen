@@ -94,7 +94,7 @@ func (rt *DefaultRuntime) Recover() error {
 		if err := rt.Runs.Update(r); err != nil {
 			return err
 		}
-		rt.trace(r, "lifecycle", "run_crashed_recovered", nil)
+		rt.trace(r, run.EventRunFailed, map[string]any{"reason": "crashed_recovered"})
 	}
 	return nil
 }
@@ -180,7 +180,7 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 	return result, err
 }
 
-func (rt *DefaultRuntime) trace(r run.Run, kind, action string, detail map[string]any) {
+func (rt *DefaultRuntime) trace(r run.Run, eventType run.EventType, payload map[string]any) {
 	if rt.Traces == nil {
 		return
 	}
@@ -189,9 +189,12 @@ func (rt *DefaultRuntime) trace(r run.Run, kind, action string, detail map[strin
 		RunID:     string(r.RunID),
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
-		Kind:      kind,
-		Action:    action,
-		Detail:    detail,
+		Step:      -1,
+		EventType: eventType,
+		Payload:   payload,
+		Kind:      "lifecycle",
+		Action:    string(eventType),
+		Detail:    payload,
 		Timestamp: rt.now(),
 	})
 }

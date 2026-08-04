@@ -28,12 +28,15 @@ numen run interrupt <runId>
 numen run cancel <runId>
 numen run resume <runId> [--instructions "<text>"]
 numen run traces <runId>
+numen run traces <runId> --page 1 --page-size 100
 numen trace get <traceId>
+numen traces session <sessionId> [--page 1] [--page-size 100]
 numen approval list [--status pending]
 numen approval approve <approvalId> --by <userId>
 numen approval reject <approvalId> --by <userId>
 numen tools list [--user <userId>] [--session <sessionId>] [--run <runId>] [--enablement <file>]
 numen tools executions --run <runId> [--session <sessionId>] [--tool <name>] [--call <callId>]
+numen tools executions --run <runId> --page 1 --page-size 100
 numen artifact get <artifactId>
 numen sessions show <sessionId>
 numen sessions messages <sessionId>
@@ -89,6 +92,7 @@ numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file] [
 | POST | `/v1/runs/{runId}/cancel` | 取消运行 |
 | POST | `/v1/runs/{runId}/resume` | 创建续跑 run |
 | GET | `/v1/runs/{runId}/traces` | 查询运行 trace |
+| GET | `/v1/sessions/{sessionId}/traces` | 查询会话跨 run trace |
 | GET | `/v1/traces/{traceId}` | 查询单条 trace |
 | GET | `/v1/approvals?status=pending` | 查询审批项 |
 | POST | `/v1/approvals/{approvalId}/approve` | 审批通过 |
@@ -112,6 +116,18 @@ skills_view, todo, web_fetch
 `read_file`/`write_file` 作为向后兼容别名仅用于分发，不进入模型可见列表。工具结果
 统一区分 `SUCCESS`、`ERROR`、`DENIED`；超过预算的结果外置为 artifact，模型只收到
 受控预览与 `artifact:<id>` 引用。工具执行记录可按 run、会话、工具名或调用标识查询。
+每条工具执行记录保存完整入参、模型可见内容、错误与开始/结束时间，并支持分页。
+
+## Observability
+
+- 每次 run 产生类型化 trace 事件，包含 runId、sessionId、step、eventType、payload
+  与 timestamp，可分别按 run 或 session 分页查询。
+- 模型调用记录累计 input/output token、首 token 延迟、总延迟；run 结果返回
+  `usage` 与 `reliability`（模型调用数、工具成功/失败/拒绝数、run 耗时）。
+- SSE 流在 trace 持久化后立即推送 `trace` 事件；`done` 事件携带与 `POST /v1/chat`
+  一致的 `usage` 与 `reliability`。
+- trace 或工具执行记录写入失败时，run 以 `failed` 结束并返回结构化错误。
+- MCP 本期只记录桥接注册成功/失败 trace，不采集 MCP 请求级指标。
 
 ## Enablement
 

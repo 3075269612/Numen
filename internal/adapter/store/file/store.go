@@ -121,10 +121,15 @@ func newTraceStore(root string) (*TraceStore, error) {
 func (s *TraceStore) Append(t run.Trace) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return appendLine(filepath.Join(s.root, "traces", t.RunID+".jsonl"), t)
+	path := filepath.Join(s.root, "traces", t.RunID+".jsonl")
+	if t.Step < 0 {
+		lines, _ := readLines(path)
+		t.Step = len(lines)
+	}
+	return appendLine(path, t)
 }
 
-func (s *TraceStore) ListByRun(runID string) ([]run.Trace, error) {
+func (s *TraceStore) ListByRun(runID string, query ...run.TraceQuery) ([]run.Trace, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	lines, err := readLines(filepath.Join(s.root, "traces", runID+".jsonl"))
@@ -142,7 +147,52 @@ func (s *TraceStore) ListByRun(runID string) ([]run.Trace, error) {
 		}
 		out = append(out, t)
 	}
-	return out, nil
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
+}
+
+func (s *TraceStore) ListBySession(sessionID string, query ...run.TraceQuery) ([]run.Trace, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	dir := filepath.Join(s.root, "traces")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]run.Trace, 0)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		lines, err := readLines(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range lines {
+			var t run.Trace
+			if err := json.Unmarshal(line, &t); err != nil {
+				return nil, err
+			}
+			if t.SessionID == sessionID {
+				out = append(out, t)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Timestamp.Equal(out[j].Timestamp) {
+			return out[i].Timestamp.Before(out[j].Timestamp)
+		}
+		if out[i].Step != out[j].Step {
+			return out[i].Step < out[j].Step
+		}
+		return out[i].TraceID < out[j].TraceID
+	})
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
 }
 
 func (s *TraceStore) Get(traceID string) (run.Trace, error) {

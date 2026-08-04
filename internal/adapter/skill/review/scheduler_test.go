@@ -89,7 +89,7 @@ func TestSchedulerFailureOnlyWritesTrace(t *testing.T) {
 			all, _ := traces.ListByRun("r3")
 			found := false
 			for _, tr := range all {
-				if tr.Action == "review_finished" {
+				if tr.EventType == run.EventBackgroundReviewFinished {
 					found = true
 				}
 			}
@@ -101,6 +101,38 @@ func TestSchedulerFailureOnlyWritesTrace(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("review did not reach failed state")
+}
+
+func TestSchedulerOnTraceReceivesReviewEvents(t *testing.T) {
+	reviews := NewMemoryReviewStore()
+	traces := storemem.NewTraceStore()
+	var got []run.Trace
+	s := &Scheduler{
+		Reviews: reviews,
+		Applier: &failingApplier{},
+		Traces:  traces,
+		Enabled: true,
+		RoleID:  "default",
+		OnTrace: func(tr run.Trace) { got = append(got, tr) },
+	}
+	s.OnRunFinished(run.Run{
+		RunID: "r4", SessionID: "s4", UserID: "u4",
+		TraceID: "trace_4", Status: run.StatusSucceeded,
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		review, err := reviews.Get("review-r4")
+		if err == nil && review.Status == skill.ReviewFailed && len(got) == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected 2 onTrace events, got %+v", got)
+	}
+	if got[0].EventType != run.EventBackgroundReviewStarted || got[1].EventType != run.EventBackgroundReviewFinished {
+		t.Fatalf("unexpected onTrace events: %+v", got)
+	}
 }
 
 type fakeReviewClient struct{}

@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"numen/internal/core/agent"
@@ -12,6 +14,8 @@ import (
 	"numen/internal/core/run"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
+
+	reviewadapter "numen/internal/adapter/skill/review"
 )
 
 // App bundles the HTTP-facing contracts.
@@ -25,21 +29,25 @@ type App struct {
 	Enablement *tool.Enablement
 	Mode       string
 
-	Sessions      corectx.SessionStore
-	Checkpoints   corectx.ContextCheckpointStore
-	Memories      memory.MemoryStore
-	MemoryWriter  memory.SerializedMemoryWriter
-	Skills        skill.SkillStore
-	Reviews       skill.ReviewStore
-	PromptBuilder corectx.PromptBuilder
-	Compressor    corectx.ContextCompressor
-	ModelClient   corectx.ModelClient
-	Runtime       agent.AgentRuntime
+	Sessions        corectx.SessionStore
+	Checkpoints     corectx.ContextCheckpointStore
+	Memories        memory.MemoryStore
+	MemoryWriter    memory.SerializedMemoryWriter
+	Skills          skill.SkillStore
+	Reviews         skill.ReviewStore
+	PromptBuilder   corectx.PromptBuilder
+	Compressor      corectx.ContextCompressor
+	ModelClient     corectx.ModelClient
+	Runtime         agent.AgentRuntime
+	ReviewScheduler *reviewadapter.Scheduler
 }
 
 type Server struct {
-	App *App
-	Now func() time.Time
+	App          *App
+	Now          func() time.Time
+	traceSinksMu sync.Mutex
+	traceSinks   map[string]func(run.Trace)
+	traceSinkSeq int
 }
 
 func (s *Server) trace(kind, action string, detail map[string]any) {
@@ -53,7 +61,10 @@ func (s *Server) trace(kind, action string, detail map[string]any) {
 }
 
 func New(addr string, app *App) *http.Server {
-	s := &Server{App: app, Now: time.Now}
+	s := &Server{App: app, Now: time.Now, traceSinks: map[string]func(run.Trace){}}
+	if app.ReviewScheduler != nil {
+		app.ReviewScheduler.OnTrace = s.dispatchTrace
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat", s.handleChat)
 	mux.HandleFunc("POST /v1/chat/stream", s.handleChatStream)
@@ -63,6 +74,7 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("POST /v1/runs/{runId}/cancel", s.handleCancel)
 	mux.HandleFunc("POST /v1/runs/{runId}/resume", s.handleResume)
 	mux.HandleFunc("GET /v1/runs/{runId}/traces", s.handleRunTraces)
+	mux.HandleFunc("GET /v1/sessions/{sessionId}/traces", s.handleSessionTraces)
 	mux.HandleFunc("GET /v1/traces/{traceId}", s.handleTrace)
 	mux.HandleFunc("GET /v1/approvals", s.handleApprovals)
 	mux.HandleFunc("POST /v1/approvals/{approvalId}/approve", s.handleApprove)
@@ -84,4 +96,25 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("POST /v1/skills/{skillId}/enable", s.handleSkillEnable)
 	mux.HandleFunc("GET /v1/reviews", s.handleReviewsList)
 	return &http.Server{Addr: addr, Handler: mux}
+}
+
+func (s *Server) addTraceSink(fn func(run.Trace)) (remove func()) {
+	s.traceSinksMu.Lock()
+	defer s.traceSinksMu.Unlock()
+	s.traceSinkSeq++
+	id := fmt.Sprintf("sink-%d", s.traceSinkSeq)
+	s.traceSinks[id] = fn
+	return func() {
+		s.traceSinksMu.Lock()
+		delete(s.traceSinks, id)
+		s.traceSinksMu.Unlock()
+	}
+}
+
+func (s *Server) dispatchTrace(tr run.Trace) {
+	s.traceSinksMu.Lock()
+	defer s.traceSinksMu.Unlock()
+	for _, fn := range s.traceSinks {
+		fn(tr)
+	}
 }

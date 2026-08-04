@@ -154,3 +154,36 @@ func TestRecoverMarksNonTerminalRunsFailed(t *testing.T) {
 		t.Fatalf("status=%s result=%+v", got.Status, got.Result)
 	}
 }
+
+func TestToolOnlyRunEmitsTypedEvents(t *testing.T) {
+	svc, m := newTestService(t)
+	r, err := svc.Start(context.Background(), "s1", "u1", 0, 0, []tool.Call{{ToolName: "echo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, svc, r.RunID, run.StatusSucceeded)
+	traces, _ := m.Traces.ListByRun(string(r.RunID))
+	types := map[run.EventType]bool{}
+	for _, tr := range traces {
+		types[tr.EventType] = true
+	}
+	for _, want := range []run.EventType{
+		run.EventRunStarted,
+		run.EventToolCallReceived,
+		run.EventToolExecutionStarted,
+		run.EventToolExecutionFinished,
+		run.EventFinalResponse,
+	} {
+		if !types[want] {
+			t.Fatalf("missing typed event %s in %v", want, types)
+		}
+	}
+	if types[run.EventModelRequested] {
+		t.Fatalf("tool-only run must not emit model events: %v", types)
+	}
+	for i, tr := range traces {
+		if tr.Step != i {
+			t.Fatalf("step %d expected, got %d", i, tr.Step)
+		}
+	}
+}

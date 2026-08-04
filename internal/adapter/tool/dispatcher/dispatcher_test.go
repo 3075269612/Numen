@@ -338,3 +338,54 @@ func TestBaselineErrorSemanticsAgainstSpec(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionRecordCarriesArgumentsAndDeniedStatus(t *testing.T) {
+	h := newHarness(t)
+	if err := h.reg.Register(&testTool{name: "echo", risk: tool.RiskLow}); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Permissions = denyAllPolicy{}
+	resp := h.dispatch(callReq("r1", "s1", "u1", tool.Call{
+		CallID: "c1", ToolName: "echo", Input: map[string]any{"x": 1},
+	}))
+	if resp.Calls[0].Result.Status != tool.ResultDenied {
+		t.Fatalf("expected denied: %+v", resp.Calls[0].Result)
+	}
+	rec, err := h.stores.Executions.FindByCall("c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != tool.ResultDenied || rec.Arguments["x"] != 1 || rec.ErrorMessage == "" {
+		t.Fatalf("enriched denied record mismatch: %+v", rec)
+	}
+}
+
+type failingExecutionStore struct{}
+
+func (failingExecutionStore) Record(tool.ToolExecutionRecord) error {
+	return fmt.Errorf("execution record write failed")
+}
+func (failingExecutionStore) FindByRun(string, ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	return nil, nil
+}
+func (failingExecutionStore) FindBySession(string, ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	return nil, nil
+}
+func (failingExecutionStore) FindByTool(string, ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	return nil, nil
+}
+func (failingExecutionStore) FindByCall(string) (tool.ToolExecutionRecord, error) {
+	return tool.ToolExecutionRecord{}, fmt.Errorf("not found")
+}
+
+func TestExecutionRecordWriteFailurePropagates(t *testing.T) {
+	h := newHarness(t)
+	if err := h.reg.Register(&testTool{name: "echo", risk: tool.RiskLow}); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Executions = failingExecutionStore{}
+	resp := h.dispatch(callReq("r1", "s1", "u1", tool.Call{CallID: "c1", ToolName: "echo"}))
+	if resp.Err == nil {
+		t.Fatal("expected execution record write error")
+	}
+}

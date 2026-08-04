@@ -8,8 +8,10 @@ import (
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmem "numen/internal/adapter/session/memory"
 	"numen/internal/adapter/sse"
+	storemem "numen/internal/adapter/store/memory"
 	"numen/internal/core/agent"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/run"
 )
 
 func TestSessionLoadPerformance(t *testing.T) {
@@ -59,6 +61,34 @@ func TestSSEEmitterPerformance(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("sse emitter too slow: %s", elapsed)
+	}
+}
+
+func TestTraceAppendAndSessionQueryPerformance(t *testing.T) {
+	st := storemem.NewTraceStore()
+	start := time.Now()
+	for i := 0; i < 1000; i++ {
+		if err := st.Append(run.Trace{
+			TraceID:   "t" + string(rune('a'+i%26)) + string(rune('0'+i/26)),
+			RunID:     "r" + string(rune('0'+i%10)),
+			SessionID: "s1",
+			Step:      -1,
+			EventType: run.EventRunStarted,
+			Timestamp: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("trace append too slow: %s", elapsed)
+	}
+	start = time.Now()
+	list, err := st.ListBySession("s1")
+	if err != nil || len(list) != 1000 {
+		t.Fatalf("session query failed: %v %d", err, len(list))
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("session trace query too slow: %s", elapsed)
 	}
 }
 

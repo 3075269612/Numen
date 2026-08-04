@@ -90,3 +90,29 @@ func TestJSONLinesAppendSemantics(t *testing.T) {
 		t.Fatalf("expected 2 JSON Lines, got %q", data)
 	}
 }
+
+func TestTraceSessionQueryAndPagination(t *testing.T) {
+	root := t.TempDir()
+	st, err := file.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		if err := st.Traces.Append(run.Trace{
+			TraceID: "t" + string(rune('a'+i)), RunID: "r" + string(rune('1'+i/2)),
+			SessionID: "s1", Step: -1, EventType: run.EventRunStarted,
+			Timestamp: now.Add(time.Duration(i) * time.Millisecond),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := st.Traces.ListBySession("s1")
+	if err != nil || len(all) != 3 {
+		t.Fatalf("session query failed: %v %+v", err, all)
+	}
+	page, err := st.Traces.ListBySession("s1", run.TraceQuery{Page: 1, PageSize: 2})
+	if err != nil || len(page) != 2 {
+		t.Fatalf("session pagination failed: %v %+v", err, page)
+	}
+}

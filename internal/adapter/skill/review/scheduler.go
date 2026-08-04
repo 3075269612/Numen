@@ -20,6 +20,7 @@ type Scheduler struct {
 	Client  corectx.ModelClient
 	Enabled bool
 	RoleID  string
+	OnTrace func(run.Trace)
 }
 
 // OnRunFinished is called by the run lifecycle after a terminal state.
@@ -45,7 +46,7 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 		CreatedAt:     time.Now(),
 	}
 	_ = s.Reviews.Save(review)
-	s.trace(string(r.RunID), "review", "review_started", map[string]any{"runId": string(r.RunID), "reviewId": review.ReviewID})
+	_ = s.trace(review, run.EventBackgroundReviewStarted, map[string]any{"runId": string(r.RunID), "reviewId": review.ReviewID})
 	go s.execute(review)
 }
 
@@ -116,15 +117,31 @@ func (s *Scheduler) execute(review skill.ExperienceReview) {
 	}
 	review.FinishedAt = time.Now()
 	_ = s.Reviews.Save(review)
-	s.trace(review.RunID, "review", "review_finished", map[string]any{"reviewId": review.ReviewID, "status": string(review.Status), "error": review.Error})
+	_ = s.trace(review, run.EventBackgroundReviewFinished, map[string]any{"reviewId": review.ReviewID, "status": string(review.Status), "error": review.Error})
 }
 
-func (s *Scheduler) trace(runID, kind, action string, detail map[string]any) {
+func (s *Scheduler) trace(review skill.ExperienceReview, eventType run.EventType, payload map[string]any) error {
 	if s.Traces == nil {
-		return
+		return nil
 	}
-	_ = s.Traces.Append(run.Trace{
-		TraceID: run.NewTraceID(), RunID: runID, Kind: kind, Action: action,
-		Detail: detail, Timestamp: time.Now(),
-	})
+	tr := run.Trace{
+		TraceID:   run.NewTraceID(),
+		RunID:     review.RunID,
+		SessionID: review.SessionID,
+		UserID:    review.UserID,
+		Step:      -1,
+		EventType: eventType,
+		Payload:   payload,
+		Kind:      "review",
+		Action:    string(eventType),
+		Detail:    payload,
+		Timestamp: time.Now(),
+	}
+	if err := s.Traces.Append(tr); err != nil {
+		return err
+	}
+	if s.OnTrace != nil {
+		s.OnTrace(tr)
+	}
+	return nil
 }

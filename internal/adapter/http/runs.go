@@ -26,39 +26,39 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.SessionID == "" || body.UserID == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required")
+		writeError(w, http.StatusBadRequest, "invalid", "CONTEXT_REQUIRED", "sessionId and userId required", "", body.SessionID)
 		return
 	}
 	var rt, tt time.Duration
 	var err error
 	if body.Timeout != "" {
 		if rt, err = time.ParseDuration(body.Timeout); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TIMEOUT", err.Error())
+			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TIMEOUT", err.Error(), "", body.SessionID)
 			return
 		}
 	}
 	if body.ToolTimeout != "" {
 		if tt, err = time.ParseDuration(body.ToolTimeout); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_TIMEOUT", err.Error())
+			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_TIMEOUT", err.Error(), "", body.SessionID)
 			return
 		}
 	}
 	for _, c := range body.Tools {
 		if c.ToolName == "" {
-			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL", "toolName required")
+			writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL", "toolName required", "", body.SessionID)
 			return
 		}
 		if s.App.Registry != nil {
 			def, ok := s.App.Registry.Definition(c.ToolName)
 			if !ok {
-				writeError(w, http.StatusBadRequest, "invalid", "UNKNOWN_TOOL", "unknown tool "+c.ToolName)
+				writeError(w, http.StatusBadRequest, "invalid", "UNKNOWN_TOOL", "unknown tool "+c.ToolName, "", body.SessionID)
 				return
 			}
 			if c.Input == nil {
 				c.Input = map[string]any{}
 			}
 			if err := tool.ValidateInput(def.InputSchema, c.Input); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", err.Error())
+				writeError(w, http.StatusBadRequest, "invalid", "INVALID_TOOL_INPUT", err.Error(), "", body.SessionID)
 				return
 			}
 		}
@@ -70,7 +70,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 	started, err := s.App.Runs.StartWithEnablement(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), rt, tt, body.EnableTools, body.Tools)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "START_FAILED", err.Error())
+		writeError(w, http.StatusBadRequest, "invalid", "START_FAILED", err.Error(), "", body.SessionID)
 		return
 	}
 	writeSuccess(w, http.StatusCreated, map[string]any{
@@ -84,7 +84,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cur, err := s.App.Runs.Status(run.ID(r.PathValue("runId")))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error())
+		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error(), r.PathValue("runId"))
 		return
 	}
 	writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
@@ -102,7 +102,7 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := s.App.Runs.Cancel(run.ID(r.PathValue("runId")))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error())
+		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error(), r.PathValue("runId"))
 		return
 	}
 	writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
@@ -120,7 +120,7 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := s.App.Runs.Interrupt(run.ID(r.PathValue("runId")))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error())
+		writeError(w, http.StatusNotFound, "not_found", "RUN_NOT_FOUND", err.Error(), r.PathValue("runId"))
 		return
 	}
 	writeSuccess(w, http.StatusOK, runView(cur, s.App.Mode))
@@ -139,7 +139,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	res, err := s.App.Runtime.Resume(r.Context(), run.ID(r.PathValue("runId")), body.Instructions)
 	if err != nil {
-		writeError(w, http.StatusConflict, "conflict", "RESUME_INVALID", err.Error())
+		writeError(w, http.StatusConflict, "conflict", "RESUME_INVALID", err.Error(), r.PathValue("runId"))
 		return
 	}
 	writeSuccess(w, http.StatusCreated, runView(res.Run, s.App.Mode))

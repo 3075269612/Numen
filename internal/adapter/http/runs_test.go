@@ -91,6 +91,7 @@ func newTestServerWithStore(t *testing.T) (*httptest.Server, artifact.Store) {
 		Sessions:     sessions,
 		Runs:         m.Runs,
 		Traces:       m.Traces,
+		Executions:   m.Executions,
 		Checkpoints:  defaultcompress.NewMemoryCheckpointStore(),
 		Compressor:   defaultcompress.New(),
 		Policy:       corectx.DefaultCompressionPolicy(),

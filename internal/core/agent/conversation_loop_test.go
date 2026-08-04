@@ -86,6 +86,7 @@ func newTestLoop(t *testing.T) *testLoop {
 			Sessions:     sessions,
 			Runs:         stores.Runs,
 			Traces:       stores.Traces,
+			Executions:   stores.Executions,
 			Checkpoints:  defaultcompress.NewMemoryCheckpointStore(),
 			Compressor:   defaultcompress.New(),
 			Policy:       corectx.DefaultCompressionPolicy(),
@@ -221,6 +222,9 @@ func TestModelBudgetStopsBeforeNextCall(t *testing.T) {
 	if res.Run.Status != run.StatusBudgetExceeded || res.Run.ModelCallCount != 1 {
 		t.Fatalf("status=%s modelCalls=%d", res.Run.Status, res.Run.ModelCallCount)
 	}
+	if res.Reliability.ModelCallCount != 1 {
+		t.Fatalf("terminal run result missing stats: %+v %+v", res.Usage, res.Reliability)
+	}
 }
 
 func TestToolBudgetPreventsExecution(t *testing.T) {
@@ -352,6 +356,253 @@ func TestStreamDisconnectTracesAndContinues(t *testing.T) {
 	if !found {
 		t.Fatalf("stream_client_disconnected trace missing")
 	}
+}
+
+func TestCompleteTypedTraceSequence(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	got := make([]run.EventType, 0, len(traces))
+	for _, tr := range traces {
+		got = append(got, tr.EventType)
+	}
+	want := []run.EventType{
+		run.EventRunStarted,
+		run.EventPromptBuilt,
+		run.EventModelRequested,
+		run.EventModelResponded,
+		run.EventSessionPersisted,
+		run.EventFinalResponse,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("trace sequence mismatch: got=%v want=%v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("trace sequence mismatch at %d: got=%v want=%v", i, got, want)
+		}
+	}
+	for i, tr := range traces {
+		if tr.Step != i {
+			t.Fatalf("step %d expected, got %d", i, tr.Step)
+		}
+	}
+}
+
+func TestToolCallTraceIncludesParsedAndPerCallEvents(t *testing.T) {
+	tl := newTestLoop(t)
+	callCount := 0
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return corectx.ChatResponse{
+				ToolCalls: []corectx.ToolCall{{ID: "call_1", Name: "calculator", Arguments: map[string]any{"expression": "1+2"}}},
+				Usage:     corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+			}, nil
+		}
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	types := map[run.EventType]bool{}
+	for _, tr := range traces {
+		types[tr.EventType] = true
+	}
+	for _, want := range []run.EventType{
+		run.EventToolCallParsed,
+		run.EventToolCallReceived,
+		run.EventToolExecutionStarted,
+		run.EventToolExecutionFinished,
+	} {
+		if !types[want] {
+			t.Fatalf("missing trace event %s: %v", want, types)
+		}
+	}
+}
+
+func TestTraceWriteFailureMarksRunFailed(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.loop.Traces = failingTraceStore{}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Run.Status != run.StatusFailed {
+		t.Fatalf("expected failed status, got %s", res.Run.Status)
+	}
+}
+
+func TestUsageAndReliabilityAggregates(t *testing.T) {
+	tl := newTestLoop(t)
+	callCount := 0
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return corectx.ChatResponse{
+				ToolCalls: []corectx.ToolCall{{ID: "call_1", Name: "calculator"}},
+				Usage:     corectx.UsageInfo{InputTokens: 100, OutputTokens: 10},
+			}, nil
+		}
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 100, OutputTokens: 10}}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Usage.InputTokens != 200 || res.Usage.OutputTokens != 20 {
+		t.Fatalf("usage mismatch: %+v", res.Usage)
+	}
+	if res.Reliability.ModelCallCount != 2 || res.Reliability.ToolSuccessCount != 1 {
+		t.Fatalf("reliability mismatch: %+v", res.Reliability)
+	}
+}
+
+func TestDeniedCountedSeparately(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.loop.Dispatcher = denyDispatcher{}
+	callCount := 0
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return corectx.ChatResponse{
+				ToolCalls: []corectx.ToolCall{{ID: "call_1", Name: "calculator"}},
+				Usage:     corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+			}, nil
+		}
+		return corectx.ChatResponse{
+			Content: "done",
+			Usage:   corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+		}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Reliability.ToolDeniedCount != 1 || res.Reliability.ToolFailureCount != 0 || res.Reliability.ToolSuccessCount != 0 {
+		t.Fatalf("denied should be counted separately: %+v", res.Reliability)
+	}
+}
+
+func TestModelLatencyMetrics(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	for _, tr := range traces {
+		if tr.EventType == run.EventModelResponded {
+			if tr.Payload["firstTokenLatencyMs"] == nil || tr.Payload["totalLatencyMs"] == nil {
+				t.Fatalf("latency metrics missing: %+v", tr.Payload)
+			}
+		}
+	}
+}
+
+func TestEveryTraceEmittedToSSE(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	sink := &recordingSink{}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi", EventSink: sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	traceEvents := 0
+	for _, ev := range sink.events {
+		if ev.Type == agent.EventTrace {
+			traceEvents++
+		}
+	}
+	if traceEvents != len(traces) {
+		t.Fatalf("expected %d trace SSE events, got %d", len(traces), traceEvents)
+	}
+}
+
+func TestInterruptedBeforeDispatchRecordsUnfinishedExecution(t *testing.T) {
+	tl := newTestLoop(t)
+	signal := agent.NewInterruptSignal()
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		signal.Interrupt()
+		return corectx.ChatResponse{
+			ToolCalls: []corectx.ToolCall{{ID: "call_1", Name: "calculator", Arguments: map[string]any{"expression": "1+2"}}},
+			Usage:     corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+		}, nil
+	}
+	res, err := tl.startRun(t, signal, agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Run.Status != run.StatusInterrupted {
+		t.Fatalf("expected interrupted, got %s", res.Run.Status)
+	}
+	records, _ := tl.stores.Executions.FindByRun(string(res.Run.RunID))
+	if len(records) != 1 || records[0].Status != tool.ResultUnfinished || !records[0].FinishedAt.IsZero() {
+		t.Fatalf("unfinished execution record missing: %+v", records)
+	}
+}
+
+func TestInvalidToolCallParsedFailure(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		return corectx.ChatResponse{
+			ToolCalls: []corectx.ToolCall{{ID: "call_1", Name: ""}},
+			Usage:     corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+		}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Run.Status != run.StatusFailed {
+		t.Fatalf("expected failed, got %s", res.Run.Status)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	found := false
+	for _, tr := range traces {
+		if tr.EventType == run.EventToolCallParsed && tr.Payload["valid"] == false {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("invalid tool call parse trace missing: %+v", traces)
+	}
+}
+
+type failingTraceStore struct{}
+
+func (failingTraceStore) Append(run.Trace) error { return errors.New("trace write failed") }
+func (failingTraceStore) ListByRun(string, ...run.TraceQuery) ([]run.Trace, error) {
+	return nil, nil
+}
+func (failingTraceStore) ListBySession(string, ...run.TraceQuery) ([]run.Trace, error) {
+	return nil, nil
+}
+func (failingTraceStore) Get(string) (run.Trace, error) { return run.Trace{}, errors.New("not found") }
+
+type denyDispatcher struct{}
+
+func (denyDispatcher) Dispatch(context.Context, tool.Request) tool.Response {
+	return tool.Response{Calls: []tool.Call{{
+		CallID:   "call_1",
+		ToolName: "calculator",
+		Status:   tool.CallFailed,
+		Result:   tool.Denied("DENIED", "denied"),
+	}}}
 }
 
 type fakeTool struct {

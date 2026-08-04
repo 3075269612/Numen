@@ -29,5 +29,8 @@ func (a *App) Chat(ctx context.Context, session, user, message, instructions str
 		Failure("invalid", "CHAT_FAILED", err.Error())
 		return
 	}
-	Success(runView(res.Run, a.Mode))
+	data := runView(res.Run, a.Mode)
+	data["usage"] = res.Usage
+	data["reliability"] = res.Reliability
+	Success(data)
 }
