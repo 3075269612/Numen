@@ -28,6 +28,8 @@ type App struct {
 	Registry   *tool.Registry
 	Enablement *tool.Enablement
 	Mode       string
+	Version    string
+	Model      string
 
 	Sessions        corectx.SessionStore
 	Checkpoints     corectx.ContextCheckpointStore
@@ -80,6 +82,7 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("POST /v1/approvals/{approvalId}/approve", s.handleApprove)
 	mux.HandleFunc("POST /v1/approvals/{approvalId}/reject", s.handleReject)
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
+	mux.HandleFunc("GET /v1/version", s.handleVersion)
 	mux.HandleFunc("GET /v1/tool-executions", s.handleToolExecutions)
 	mux.HandleFunc("GET /v1/artifacts/{artifactId}", s.handleArtifact)
 	mux.HandleFunc("GET /v1/sessions", s.handleSessionList)

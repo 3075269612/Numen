@@ -15,10 +15,19 @@ import (
 	"numen/internal/core/tool"
 )
 
+var (
+	version   = "dev"
+	modelName = "fake-model"
+)
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(1)
+	}
+	if os.Args[1] == "--version" || os.Args[1] == "-version" {
+		fmt.Println(version)
+		return
 	}
 	var err error
 	switch os.Args[1] {
@@ -46,6 +55,8 @@ func main() {
 		err = skillsCmd(os.Args[2:])
 	case "reviews":
 		err = reviewsCmd(os.Args[2:])
+	case "eval":
+		err = evalCmd(os.Args[2:])
 	case "serve":
 		err = serveCmd(os.Args[2:])
 	default:
@@ -59,7 +70,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|eval|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -518,6 +529,8 @@ func serveCmd(args []string) error {
 		Registry:        a.registry,
 		Enablement:      a.enablement,
 		Mode:            a.stores.Mode,
+		Version:         a.version,
+		Model:           a.model,
 		Sessions:        a.sessions,
 		Checkpoints:     a.checkpoints,
 		Memories:        a.memories,

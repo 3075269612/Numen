@@ -74,6 +74,18 @@ user/session/run 三层启用列表配置文件。
 }
 ```
 
+## Evaluation
+
+Evaluation runs golden cases against a live Agent as a black box, using `POST /v1/chat/stream` by default.
+
+```text
+numen eval validate --cases <cases.json>
+numen eval run --cases <cases.json> --out eval-report.json --base-url http://127.0.0.1:8787
+numen eval diff --baseline <base.json> --current <current.json> --out eval-diff.json
+```
+
+Reports include 12+1 metrics, the seven-layer completeness matrix, version/configuration snapshots, and an optional baseline diff. Real MCP execution success is `not_applicable` when MCP is disabled.
+
 ## HTTP Service
 
 ```text

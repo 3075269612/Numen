@@ -48,6 +48,8 @@ type appConfig struct {
 	SkillsRoot        string
 	SkillsRegistry    string
 	ReviewEnabled     bool
+	Version           string
+	Model             string
 	McpServers        []coremcp.ServerConfig
 	McpDescriptors    []coremcp.ToolDescriptor
 	McpHandlerFactory func(tool.Definition) tool.Tool
@@ -74,6 +76,8 @@ type app struct {
 	modelClient   corectx.ModelClient
 	runtime       *agent.DefaultRuntime
 	scheduler     *reviewadapter.Scheduler
+	version       string
+	model         string
 }
 
 func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
@@ -85,6 +89,8 @@ func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
 		SkillsRoot:     filepath.Join(dataDir, "skills"),
 		SkillsRegistry: filepath.Join(dataDir, "skills-registry.json"),
 		ReviewEnabled:  true,
+		Version:        version,
+		Model:          modelName,
 	}
 }
 
@@ -251,6 +257,8 @@ func buildApp(cfg appConfig) (*app, error) {
 	return &app{
 		svc:           svc,
 		stores:        st,
+		version:       cfg.Version,
+		model:         cfg.Model,
 		policy:        cfg.Policy,
 		registry:      reg,
 		executions:    st.Executions,

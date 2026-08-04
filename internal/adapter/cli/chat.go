@@ -30,6 +30,7 @@ func (a *App) Chat(ctx context.Context, session, user, message, instructions str
 		return
 	}
 	data := runView(res.Run, a.Mode)
+	data["finalMessage"] = res.FinalMessage
 	data["usage"] = res.Usage
 	data["reliability"] = res.Reliability
 	Success(data)

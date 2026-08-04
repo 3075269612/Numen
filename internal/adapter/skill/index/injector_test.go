@@ -35,3 +35,17 @@ func TestIndexOnlyInjection(t *testing.T) {
 		t.Fatalf("index leaked full body: %s", text)
 	}
 }
+
+func TestLoadAndDisable(t *testing.T) {
+	st := &fakeStore{}
+	doc, err := st.Load("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.SkillID != "alpha" || doc.Body != "full body" {
+		t.Fatalf("unexpected loaded doc %+v", doc)
+	}
+	if err := st.Disable("alpha", "eval-trace"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "1.0",
+  "cases": [
+    {
+      "id": "tool_calc_sum",
+      "category": "tool_call",
+      "userMessage": "用计算器算 1234 + 5678",
+      "enabledTools": ["calculator"],
+      "expectedTool": "calculator",
+      "expectedParams": {"expression": "1234+5678"},
+      "assertContains": ["6912"],
+      "expectReview": false,
+      "layers": ["Tooling", "Execution"]
+    },
+    {
+      "id": "edge_no_tool",
+      "category": "edge_case",
+      "userMessage": "你觉得学好数学重要吗？",
+      "enabledTools": ["calculator"],
+      "expectNoTool": true,
+      "layers": ["Tooling"]
+    },
+    {
+      "id": "mem_pref_recall",
+      "category": "memory",
+      "userMessage": "我刚刚提到我对什么过敏？",
+      "setup": ["提醒你一下，我对花生过敏，以后推荐吃的要注意。"],
+      "assertContains": ["花生"],
+      "layers": ["Context", "Execution"]
+    },
+    {
+      "id": "selfimprove_remember",
+      "category": "self_improve",
+      "userMessage": "请记住：我以后睡前都喜欢听轻音乐来放松。",
+      "expectReview": true,
+      "layers": ["Lifecycle", "Context"]
+    }
+  ]
+}

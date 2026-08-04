@@ -187,3 +187,23 @@ func TestToolOnlyRunEmitsTypedEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestPermissionDeniedIsStructuredFailure(t *testing.T) {
+	svc, m := newTestService(t)
+	reg := tool.NewRegistry()
+	_ = reg.Register(&fakeTool{
+		name: "deny", risk: tool.RiskLow,
+		fn: func(context.Context, map[string]any) tool.Result {
+			return tool.Denied("DENIED", "denied by policy")
+		},
+	})
+	svc.Dispatcher = newDispatcher(reg, m)
+	r, err := svc.Start(context.Background(), "s1", "u1", 0, 0, []tool.Call{{ToolName: "deny"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitStatus(t, svc, r.RunID, run.StatusFailed)
+	if len(done.ToolCalls) != 1 || done.ToolCalls[0].Result.Status != tool.ResultDenied {
+		t.Fatalf("expected denied result, got %+v", done.ToolCalls)
+	}
+}
