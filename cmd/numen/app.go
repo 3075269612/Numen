@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -9,11 +11,12 @@ import (
 	artifactmemory "numen/internal/adapter/artifact/memory"
 	defaultcompress "numen/internal/adapter/compression/default"
 	adaptermcp "numen/internal/adapter/mcp"
-	mempolicy "numen/internal/adapter/memory/policy"
 	memoryfile "numen/internal/adapter/memory/file"
 	memmemory "numen/internal/adapter/memory/memory"
+	mempolicy "numen/internal/adapter/memory/policy"
 	memwriter "numen/internal/adapter/memory/writer"
-	fakemodel "numen/internal/adapter/model/fake"
+	deterministicmodel "numen/internal/adapter/model/deterministic"
+	openaimodel "numen/internal/adapter/model/openai"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionadapter "numen/internal/adapter/session"
 	sessionfile "numen/internal/adapter/session/file"
@@ -30,8 +33,8 @@ import (
 	"numen/internal/core/agent"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
-	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/governance"
+	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/memory"
 	"numen/internal/core/permission"
 	"numen/internal/core/run"
@@ -53,6 +56,7 @@ type appConfig struct {
 	ReviewEnabled     bool
 	Version           string
 	Model             string
+	ModelConfigPath   string
 	McpServers        []coremcp.ServerConfig
 	McpDescriptors    []coremcp.ToolDescriptor
 	McpHandlerFactory func(tool.Definition) tool.Tool
@@ -133,7 +137,10 @@ func buildApp(cfg appConfig) (*app, error) {
 	reviews := reviewadapter.NewMemoryReviewStore()
 	promptBuilder := defaultprompt.New()
 	compressor := defaultcompress.New()
-	modelClient := fakemodel.New()
+	modelClient, err := newModelClient(cfg.Model, cfg.ModelConfigPath)
+	if err != nil {
+		return nil, err
+	}
 
 	var sessions corectx.SessionStore
 	var checkpoints corectx.ContextCheckpointStore
@@ -284,6 +291,8 @@ func buildApp(cfg appConfig) (*app, error) {
 		Model:        modelClient,
 		Prompt:       promptBuilder,
 		Dispatcher:   d,
+		Tools:        reg,
+		Enablement:   enablement,
 		Sessions:     sessions,
 		Runs:         st.Runs,
 		Traces:       st.Traces,
@@ -327,6 +336,39 @@ func buildApp(cfg appConfig) (*app, error) {
 		scheduler:     scheduler,
 		applier:       applier,
 	}, nil
+}
+
+func newModelClient(modelName, configPath string) (corectx.ModelClient, error) {
+	switch modelName {
+	case "", "deterministic", "fake":
+		return deterministicmodel.New(), nil
+	case "openai":
+		cfg, err := loadOpenAIConfig(configPath)
+		if err != nil {
+			return nil, err
+		}
+		return openaimodel.NewClient(cfg)
+	default:
+		return nil, fmt.Errorf("unsupported model %q (want deterministic or openai)", modelName)
+	}
+}
+
+func loadOpenAIConfig(path string) (openaimodel.Config, error) {
+	if path == "" {
+		return openaimodel.Config{}, fmt.Errorf("--model-config required when --model openai")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return openaimodel.Config{}, fmt.Errorf("read model config: %w", err)
+	}
+	var cfg openaimodel.Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return openaimodel.Config{}, fmt.Errorf("parse model config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return openaimodel.Config{}, err
+	}
+	return cfg, nil
 }
 
 func registerMcpServers(reg *tool.Registry, traces run.TraceStore, servers []coremcp.ServerConfig, descriptors []coremcp.ToolDescriptor, newHandler func(tool.Definition) tool.Tool) error {

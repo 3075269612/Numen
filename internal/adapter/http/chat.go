@@ -73,5 +73,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	data["finalMessage"] = res.FinalMessage
 	data["usage"] = res.Usage
 	data["reliability"] = res.Reliability
+	data["modelMetrics"] = res.ModelMetrics
 	writeSuccess(w, http.StatusOK, data)
 }

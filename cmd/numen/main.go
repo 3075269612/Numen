@@ -19,7 +19,7 @@ import (
 
 var (
 	version   = "dev"
-	modelName = "fake-model"
+	modelName = "deterministic"
 )
 
 func main() {
@@ -112,6 +112,8 @@ func chatCmd(args []string) error {
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	governancePath := fs.String("governance", "", "governance config json")
+	model := fs.String("model", modelName, "model provider (deterministic|openai)")
+	modelConfig := fs.String("model-config", "", "model config file for openai")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -124,7 +126,10 @@ func chatCmd(args []string) error {
 			return fmt.Errorf("invalid --enable-tools json: %w", err)
 		}
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg.Model = *model
+	cfg.ModelConfigPath = *modelConfig
+	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
@@ -133,7 +138,6 @@ func chatCmd(args []string) error {
 		if lerr != nil {
 			return lerr
 		}
-		cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
 		cfg.Governance = gc
 		a, err = buildApp(cfg)
 		if err != nil {
@@ -161,6 +165,8 @@ func runStart(args []string) error {
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
 	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
+	model := fs.String("model", modelName, "model provider (deterministic|openai)")
+	modelConfig := fs.String("model-config", "", "model config file for openai")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -193,6 +199,8 @@ func runStart(args []string) error {
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
+	cfg.Model = *model
+	cfg.ModelConfigPath = *modelConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -522,6 +530,8 @@ func serveCmd(args []string) error {
 	enablement := fs.String("enablement", "", "enablement config file")
 	allowOverwrite := fs.Bool("allow-tool-overwrite", false, "allow duplicate tool registration")
 	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
+	model := fs.String("model", modelName, "model provider (deterministic|openai)")
+	modelConfig := fs.String("model-config", "", "model config file for openai")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -541,6 +551,8 @@ func serveCmd(args []string) error {
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
+	cfg.Model = *model
+	cfg.ModelConfigPath = *modelConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -678,13 +690,18 @@ func contextCmd(args []string) error {
 		tokens := fs.Int("input-tokens", 100000, "input token usage")
 		storeMode := fs.String("store", "file", "memory|file")
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+		model := fs.String("model", modelName, "model provider (deterministic|openai)")
+		modelConfig := fs.String("model-config", "", "model config file for openai")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if *session == "" {
 			return fmt.Errorf("--session required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+		cfg.Model = *model
+		cfg.ModelConfigPath = *modelConfig
+		a, err := buildApp(cfg)
 		if err != nil {
 			return err
 		}

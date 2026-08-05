@@ -14,6 +14,11 @@ import (
 	"numen/internal/core/tool"
 )
 
+// ToolCatalog exposes tool definitions visible to the current run context.
+type ToolCatalog interface {
+	VisibleDefinitions(userID, sessionID, runID string, runList []string, enable *tool.Enablement) []tool.Definition
+}
+
 // ConversationLoop is the single agent execution loop shared by plain chat and
 // SSE streams. It advances the run lifecycle, enforces budgets, dispatches tools,
 // persists messages, and emits stream events when an EventSink is provided.
@@ -21,6 +26,8 @@ type ConversationLoop struct {
 	Model        corectx.ModelClient
 	Prompt       corectx.PromptBuilder
 	Dispatcher   tool.Dispatcher
+	Tools        ToolCatalog
+	Enablement   *tool.Enablement
 	Sessions     corectx.SessionStore
 	Runs         run.RunStore
 	Traces       run.TraceStore
@@ -87,7 +94,11 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		}
 
 		l.setStage(r, run.StageModelRequested)
-		if err := l.trace(ctx, input, r, run.EventModelRequested, map[string]any{"modelCallCount": r.ModelCallCount}); err != nil {
+		modelTools := l.visibleTools(r, input)
+		if err := l.trace(ctx, input, r, run.EventModelRequested, map[string]any{
+			"modelCallCount": r.ModelCallCount,
+			"toolCount":      len(modelTools),
+		}); err != nil {
 			return l.fail(ctx, input, r, err)
 		}
 		modelStartedAt := l.now()
@@ -97,6 +108,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		if input.EventSink != nil {
 			resp, err = l.Model.Stream(ctx, corectx.ChatRequest{
 				Messages: promptRes.Messages,
+				Tools:    modelTools,
 				Stream:   true,
 			}, func(d corectx.StreamDelta) error {
 				if firstTokenAt.IsZero() {
@@ -108,12 +120,22 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				return l.emit(ctx, input, r, EventTextDelta, map[string]any{"text": d.Text})
 			})
 		} else {
-			resp, err = l.Model.Chat(ctx, corectx.ChatRequest{Messages: promptRes.Messages})
+			resp, err = l.Model.Chat(ctx, corectx.ChatRequest{Messages: promptRes.Messages, Tools: modelTools})
 		}
 		if err != nil {
 			if signal.IsInterrupted() {
 				return l.finishInterrupted(ctx, input, r, signal)
 			}
+			failedLatency := l.now().Sub(modelStartedAt)
+			r.ModelMetrics = append(r.ModelMetrics, run.ModelCallMetric{
+				TotalLatency: run.Duration(failedLatency),
+				Error:        err.Error(),
+			})
+			_ = l.trace(ctx, input, r, run.EventModelFailed, map[string]any{
+				"error":          err.Error(),
+				"modelCallCount": r.ModelCallCount,
+				"totalLatencyMs": failedLatency.Milliseconds(),
+			})
 			return l.fail(ctx, input, r, err)
 		}
 
@@ -131,6 +153,13 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		if !firstTokenAt.IsZero() {
 			firstLatency = firstTokenAt.Sub(modelStartedAt)
 		}
+		r.ModelMetrics = append(r.ModelMetrics, run.ModelCallMetric{
+			InputTokens:       resp.Usage.InputTokens,
+			OutputTokens:      resp.Usage.OutputTokens,
+			FirstTokenLatency: run.Duration(firstLatency),
+			TotalLatency:      run.Duration(totalLatency),
+			FinishReason:      resp.FinishReason,
+		})
 		if err := l.trace(ctx, input, r, run.EventModelResponded, map[string]any{
 			"inputTokens":         resp.Usage.InputTokens,
 			"outputTokens":        resp.Usage.OutputTokens,
@@ -310,7 +339,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		}
 		_ = l.emit(ctx, input, r, EventDone, map[string]any{
 			"runId": r.RunID, "sessionId": r.SessionID, "status": r.Status, "result": r.Result,
-			"usage": usage, "reliability": reliability,
+			"usage": usage, "reliability": reliability, "modelMetrics": r.ModelMetrics,
 		})
 
 		return RunResult{
@@ -318,6 +347,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 			FinalMessage: finalMsg,
 			Usage:        usage,
 			Reliability:  reliability,
+			ModelMetrics: r.ModelMetrics,
 		}, nil
 	}
 }
@@ -386,6 +416,7 @@ func (l *ConversationLoop) resultWithStats(r *run.Run) RunResult {
 			ToolDeniedCount:  r.ToolDeniedCount,
 			RunDuration:      corectx.Duration(l.runDuration(r)),
 		},
+		ModelMetrics: r.ModelMetrics,
 	}
 }
 
@@ -463,6 +494,28 @@ func (l *ConversationLoop) recordTrace(r *run.Run, eventType run.EventType, payl
 	return tr, nil
 }
 
+func (l *ConversationLoop) visibleTools(r *run.Run, input ChatInput) []corectx.ToolSpec {
+	if l.Tools == nil {
+		return nil
+	}
+	defs := l.Tools.VisibleDefinitions(
+		string(r.UserID),
+		string(r.SessionID),
+		string(r.RunID),
+		input.EnabledTools,
+		l.Enablement,
+	)
+	out := make([]corectx.ToolSpec, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, corectx.ToolSpec{
+			Name:        d.Name,
+			Description: d.Description,
+			Parameters:  d.InputSchema,
+		})
+	}
+	return out
+}
+
 func traceAction(eventType run.EventType) string {
 	switch eventType {
 	case run.EventRunStarted:
@@ -473,6 +526,8 @@ func traceAction(eventType run.EventType) string {
 		return "model_requested"
 	case run.EventModelResponded:
 		return "model_responded"
+	case run.EventModelFailed:
+		return "model_failed"
 	case run.EventToolCallParsed:
 		return "tool_call_parsed"
 	case run.EventToolCallReceived:

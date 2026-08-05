@@ -20,16 +20,6 @@ type UsageInfo struct {
 	OutputTokens int `json:"outputTokens"`
 }
 
-// ModelCallMetric captures one model call's usage and latency.
-type ModelCallMetric struct {
-	InputTokens       int           `json:"inputTokens"`
-	OutputTokens      int           `json:"outputTokens"`
-	FirstTokenLatency time.Duration `json:"firstTokenLatency"`
-	TotalLatency      time.Duration `json:"totalLatency"`
-	FinishReason      string        `json:"finishReason,omitempty"`
-	Error             string        `json:"error,omitempty"`
-}
-
 // ReliabilitySignals summarizes run-level health signals.
 type ReliabilitySignals struct {
 	ModelCallCount   int      `json:"modelCallCount"`
@@ -49,6 +39,7 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 // ChatRequest is the model-boundary request envelope.
 type ChatRequest struct {
 	Messages    []Message
+	Tools       []ToolSpec
 	MaxTokens   int
 	Temperature float64
 	Stream      bool
@@ -60,6 +51,13 @@ type ChatResponse struct {
 	ToolCalls    []ToolCall `json:"toolCalls,omitempty"`
 	FinishReason string     `json:"finishReason,omitempty"`
 	Usage        UsageInfo
+}
+
+// ToolSpec is the provider-neutral tool definition sent to a model.
+type ToolSpec struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
 }
 
 // ModelClient is the replaceable boundary to any model provider.

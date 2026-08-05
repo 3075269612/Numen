@@ -10,6 +10,7 @@ const (
 	EventPromptBuilt               EventType = "PROMPT_BUILT"
 	EventModelRequested            EventType = "MODEL_REQUESTED"
 	EventModelResponded            EventType = "MODEL_RESPONDED"
+	EventModelFailed               EventType = "MODEL_FAILED"
 	EventToolCallParsed            EventType = "TOOL_CALL_PARSED"
 	EventToolCallReceived          EventType = "TOOL_CALL_RECEIVED"
 	EventToolExecutionStarted      EventType = "TOOL_EXECUTION_STARTED"

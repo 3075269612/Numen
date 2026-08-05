@@ -73,6 +73,16 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// ModelCallMetric captures one model call's usage and latency for a run.
+type ModelCallMetric struct {
+	InputTokens       int      `json:"inputTokens"`
+	OutputTokens      int      `json:"outputTokens"`
+	FirstTokenLatency Duration `json:"firstTokenLatency"`
+	TotalLatency      Duration `json:"totalLatency"`
+	FinishReason      string   `json:"finishReason,omitempty"`
+	Error             string   `json:"error,omitempty"`
+}
+
 // Result is the structured run outcome.
 type Result struct {
 	Kind    string `json:"kind"`
@@ -81,31 +91,32 @@ type Result struct {
 
 // Run is the root entity for agent execution.
 type Run struct {
-	RunID              ID          `json:"runId"`
-	SessionID          SessionID   `json:"sessionId"`
-	UserID             UserID      `json:"userId"`
-	RoleID             string      `json:"roleId,omitempty"`
-	Status             Status      `json:"status"`
-	Stage              Stage       `json:"stage,omitempty"`
-	Timeout            Duration    `json:"timeout"`
-	ToolTimeout        Duration    `json:"toolTimeout"`
-	CreatedAt          time.Time   `json:"createdAt"`
-	StartedAt          time.Time   `json:"startedAt,omitempty"`
-	EndedAt            time.Time   `json:"endedAt,omitempty"`
-	Result             Result      `json:"result,omitempty"`
-	TraceID            string      `json:"traceId,omitempty"`
-	ToolCalls          []tool.Call `json:"toolCalls,omitempty"`
-	MaxModelCalls      int         `json:"maxModelCalls,omitempty"`
-	MaxToolCalls       int         `json:"maxToolCalls,omitempty"`
-	ModelCallCount     int         `json:"modelCallCount,omitempty"`
-	ToolCallCount      int         `json:"toolCallCount,omitempty"`
-	InputTokens        int         `json:"inputTokens,omitempty"`
-	OutputTokens       int         `json:"outputTokens,omitempty"`
-	ToolSuccessCount   int         `json:"toolSuccessCount,omitempty"`
-	ToolFailureCount   int         `json:"toolFailureCount,omitempty"`
-	ToolDeniedCount    int         `json:"toolDeniedCount,omitempty"`
-	ResumedFromRunID   ID          `json:"resumedFromRunId,omitempty"`
-	CancelledPermanent bool        `json:"cancelledPermanent,omitempty"`
+	RunID              ID                `json:"runId"`
+	SessionID          SessionID         `json:"sessionId"`
+	UserID             UserID            `json:"userId"`
+	RoleID             string            `json:"roleId,omitempty"`
+	Status             Status            `json:"status"`
+	Stage              Stage             `json:"stage,omitempty"`
+	Timeout            Duration          `json:"timeout"`
+	ToolTimeout        Duration          `json:"toolTimeout"`
+	CreatedAt          time.Time         `json:"createdAt"`
+	StartedAt          time.Time         `json:"startedAt,omitempty"`
+	EndedAt            time.Time         `json:"endedAt,omitempty"`
+	Result             Result            `json:"result,omitempty"`
+	TraceID            string            `json:"traceId,omitempty"`
+	ToolCalls          []tool.Call       `json:"toolCalls,omitempty"`
+	MaxModelCalls      int               `json:"maxModelCalls,omitempty"`
+	MaxToolCalls       int               `json:"maxToolCalls,omitempty"`
+	ModelCallCount     int               `json:"modelCallCount,omitempty"`
+	ToolCallCount      int               `json:"toolCallCount,omitempty"`
+	InputTokens        int               `json:"inputTokens,omitempty"`
+	OutputTokens       int               `json:"outputTokens,omitempty"`
+	ToolSuccessCount   int               `json:"toolSuccessCount,omitempty"`
+	ToolFailureCount   int               `json:"toolFailureCount,omitempty"`
+	ToolDeniedCount    int               `json:"toolDeniedCount,omitempty"`
+	ModelMetrics       []ModelCallMetric `json:"modelMetrics,omitempty"`
+	ResumedFromRunID   ID                `json:"resumedFromRunId,omitempty"`
+	CancelledPermanent bool              `json:"cancelledPermanent,omitempty"`
 }
 
 // IsTerminal reports whether the status can no longer transition.

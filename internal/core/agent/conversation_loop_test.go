@@ -3,12 +3,17 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	defaultcompress "numen/internal/adapter/compression/default"
 	fakemodel "numen/internal/adapter/model/fake"
+	openaimodel "numen/internal/adapter/model/openai"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmem "numen/internal/adapter/session/memory"
 	"numen/internal/adapter/store/memory"
@@ -83,6 +88,7 @@ func newTestLoop(t *testing.T) *testLoop {
 			Model:        model,
 			Prompt:       defaultprompt.New(),
 			Dispatcher:   d,
+			Tools:        reg,
 			Sessions:     sessions,
 			Runs:         stores.Runs,
 			Traces:       stores.Traces,
@@ -463,6 +469,173 @@ func TestUsageAndReliabilityAggregates(t *testing.T) {
 	}
 	if res.Reliability.ModelCallCount != 2 || res.Reliability.ToolSuccessCount != 1 {
 		t.Fatalf("reliability mismatch: %+v", res.Reliability)
+	}
+}
+
+func TestModelRequestCarriesVisibleToolsOnly(t *testing.T) {
+	tl := newTestLoop(t)
+	if err := tl.reg.Register(&fakeTool{name: "note", fn: func(_ context.Context, _ map[string]any) tool.Result {
+		return tool.Success(map[string]any{"ok": true})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tl.reg.RegisterAlias(&fakeTool{name: "read_file", fn: func(_ context.Context, _ map[string]any) tool.Result {
+		return tool.Success(map[string]any{})
+	}}, tool.Definition{
+		Name:        "read_file",
+		Description: "legacy alias",
+		InputSchema: map[string]any{"type": "object"},
+		RiskLevel:   tool.RiskLow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tl.loop.Enablement = &tool.Enablement{User: map[string][]string{"u1": {"calculator"}}}
+	var got []corectx.ToolSpec
+	tl.model.ResponseFunc = func(req corectx.ChatRequest) (corectx.ChatResponse, error) {
+		got = req.Tools
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	if _, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "calculator" {
+		t.Fatalf("expected only calculator tool, got %+v", got)
+	}
+}
+
+func TestModelMetricsRecordedPerCall(t *testing.T) {
+	tl := newTestLoop(t)
+	callCount := 0
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return corectx.ChatResponse{
+				ToolCalls:    []corectx.ToolCall{{ID: "call_1", Name: "calculator", Arguments: map[string]any{"expression": "1+2"}}},
+				FinishReason: "tool_calls",
+				Usage:        corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+			}, nil
+		}
+		return corectx.ChatResponse{
+			Content:      "done",
+			FinishReason: "stop",
+			Usage:        corectx.UsageInfo{InputTokens: 20, OutputTokens: 8},
+		}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.ModelMetrics) != 2 || len(res.Run.ModelMetrics) != 2 {
+		t.Fatalf("expected two model metrics, got %+v", res.ModelMetrics)
+	}
+	if res.ModelMetrics[0].InputTokens != 10 || res.ModelMetrics[0].FinishReason != "tool_calls" {
+		t.Fatalf("unexpected first metric: %+v", res.ModelMetrics[0])
+	}
+	if res.ModelMetrics[1].OutputTokens != 8 || res.ModelMetrics[1].FinishReason != "stop" {
+		t.Fatalf("unexpected second metric: %+v", res.ModelMetrics[1])
+	}
+}
+
+func TestModelFailureEmitsModelFailedTrace(t *testing.T) {
+	tl := newTestLoop(t)
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		return corectx.ChatResponse{}, errors.New("boom")
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Run.Status != run.StatusFailed {
+		t.Fatalf("status=%s", res.Run.Status)
+	}
+	if len(res.ModelMetrics) != 1 || !strings.Contains(res.ModelMetrics[0].Error, "boom") {
+		t.Fatalf("expected failed model metric, got %+v", res.ModelMetrics)
+	}
+	if _, err := tl.sessions.LoadMessages("s1"); err != nil {
+		t.Fatalf("session history must remain loadable: %v", err)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	failedIdx := -1
+	runFailedIdx := -1
+	for i, tr := range traces {
+		if tr.EventType == run.EventModelFailed {
+			failedIdx = i
+		}
+		if tr.EventType == run.EventRunFailed {
+			runFailedIdx = i
+		}
+	}
+	if failedIdx < 0 || runFailedIdx < 0 || failedIdx >= runFailedIdx {
+		t.Fatalf("expected model_failed before run_failed: %+v", traces)
+	}
+}
+
+func TestOpenAIClientRunsThroughConversationLoop(t *testing.T) {
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			_, _ = fmt.Fprint(w, `{"choices":[{"message":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"calculator","arguments":"{\"expression\":\"1+2\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"choices":[{"message":{"content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8}}`)
+	}))
+	defer ts.Close()
+	oc, err := openaimodel.NewClient(openaimodel.Config{BaseURL: ts.URL + "/v1", Model: "m", Timeout: "2s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores := memory.New()
+	sessions := sessionmem.New()
+	if err := sessions.Create(corectx.Session{SessionID: "s1", UserID: "u1", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	reg := tool.NewRegistry()
+	if err := reg.Register(&fakeTool{name: "calculator", fn: func(_ context.Context, _ map[string]any) tool.Result {
+		return tool.Success(map[string]any{"value": 3})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	d := dispatcher.New(reg, stores.Approvals, stores.Traces)
+	d.PollInterval = time.Millisecond
+	loop := &agent.ConversationLoop{
+		Model:        oc,
+		Prompt:       defaultprompt.New(),
+		Dispatcher:   d,
+		Tools:        reg,
+		Sessions:     sessions,
+		Runs:         stores.Runs,
+		Traces:       stores.Traces,
+		Executions:   stores.Executions,
+		Checkpoints:  defaultcompress.NewMemoryCheckpointStore(),
+		Compressor:   defaultcompress.New(),
+		Policy:       corectx.DefaultCompressionPolicy(),
+		MemoryWriter: nil,
+	}
+	r := run.Run{
+		RunID: run.NewRunID(), SessionID: "s1", UserID: "u1",
+		Status: run.StatusRunning, Stage: run.StageStarted, CreatedAt: time.Now(),
+		StartedAt: time.Now(), TraceID: run.NewTraceID(),
+		MaxModelCalls: 10, MaxToolCalls: 20, ToolTimeout: run.Duration(time.Second),
+	}
+	if err := stores.Runs.Create(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.AppendMessage("s1", corectx.Message{ID: "user-1", Role: corectx.RoleUser, Content: "calc", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := loop.Run(context.Background(), &r, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Run.Status != run.StatusSucceeded || res.Run.ModelCallCount != 2 || res.Run.ToolSuccessCount != 1 {
+		t.Fatalf("unexpected run result: %+v", res.Run)
+	}
+	if res.FinalMessage.Content != "done" || len(res.ModelMetrics) != 2 {
+		t.Fatalf("unexpected final/meta: %+v", res)
+	}
+	if calls != 2 {
+		t.Fatalf("expected two model calls, got %d", calls)
 	}
 }
 

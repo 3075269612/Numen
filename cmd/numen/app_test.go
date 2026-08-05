@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"numen/internal/adapter/store/memory"
@@ -97,6 +99,40 @@ func TestRegisterMcpServersMissingFactoryWritesFailureTrace(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing factory failure trace absent: %+v", traces)
+	}
+}
+
+func TestNewModelClientDeterministic(t *testing.T) {
+	c, err := newModelClient("deterministic", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c == nil {
+		t.Fatal("expected deterministic client")
+	}
+}
+
+func TestNewModelClientOpenAIRequiresConfig(t *testing.T) {
+	if _, err := newModelClient("openai", ""); err == nil {
+		t.Fatal("expected missing config error")
+	}
+	if _, err := newModelClient("unknown", ""); err == nil {
+		t.Fatal("expected unsupported model error")
+	}
+}
+
+func TestLoadOpenAIConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "model.json")
+	if err := os.WriteFile(path, []byte(`{"baseURL":"https://example.com/v1","model":"m","timeout":"2s"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadOpenAIConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BaseURL != "https://example.com/v1" || cfg.Model != "m" {
+		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }
 

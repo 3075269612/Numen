@@ -74,6 +74,34 @@ user/session/run 三层启用列表配置文件。
 }
 ```
 
+## Model Configuration
+
+默认使用本地确定性模型（`deterministic`），无需外部网络，可离线完成 calculator
+工具调用闭环。需要接入真实模型时使用 OpenAI-compatible 服务：
+
+```text
+numen chat --session s1 --user u1 --message "请计算 1+2" --model openai --model-config model.json
+numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json
+```
+
+`model.json` 示例：
+
+```json
+{
+  "provider": "openai",
+  "baseURL": "https://api.openai.com/v1",
+  "model": "gpt-4o-mini",
+  "apiKeyEnv": "OPENAI_API_KEY",
+  "timeout": "60s",
+  "maxTokens": 1024,
+  "temperature": 0.2
+}
+```
+
+`apiKeyEnv` 优先于 `apiKey`；两者都为空时允许匿名请求（本地 Ollama 等场景）。
+模型调用失败或超时以结构化 failed 终态结束，不自动重试，也不会破坏会话历史。
+每次模型调用的 token、首字延迟与总延迟会进入 run 结果与 SSE done 事件。
+
 ## Governance & Security
 
 治理默认开启：工具风险等级只放行到 MEDIUM，HIGH/CRITICAL 默认拒绝，并写入

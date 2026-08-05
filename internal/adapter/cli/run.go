@@ -205,6 +205,7 @@ func runView(r run.Run, mode string) map[string]any {
 		"maxModelCalls":    r.MaxModelCalls,
 		"maxToolCalls":     r.MaxToolCalls,
 		"resumedFromRunId": r.ResumedFromRunID,
+		"modelMetrics":     r.ModelMetrics,
 		"storageMode":      mode,
 		"recovery":         recovery,
 		"toolCalls":        r.ToolCalls,

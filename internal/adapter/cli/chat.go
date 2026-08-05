@@ -39,5 +39,6 @@ func (a *App) ChatWithRole(ctx context.Context, session, user, role, message, in
 	data["finalMessage"] = res.FinalMessage
 	data["usage"] = res.Usage
 	data["reliability"] = res.Reliability
+	data["modelMetrics"] = res.ModelMetrics
 	Success(data)
 }

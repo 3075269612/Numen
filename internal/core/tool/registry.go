@@ -93,3 +93,9 @@ func (r *Registry) ListDefinitions() []Definition {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
+
+// VisibleDefinitions returns definitions allowed by enablement intersection for
+// the current user/session/run context, excluding aliases.
+func (r *Registry) VisibleDefinitions(userID, sessionID, runID string, runList []string, enable *Enablement) []Definition {
+	return ListAvailable(r.ListDefinitions(), userID, sessionID, runID, runList, enable)
+}

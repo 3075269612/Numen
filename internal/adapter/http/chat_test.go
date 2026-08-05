@@ -10,7 +10,7 @@ import (
 	"time"
 
 	defaultcompress "numen/internal/adapter/compression/default"
-	fakemodel "numen/internal/adapter/model/fake"
+	deterministicmodel "numen/internal/adapter/model/deterministic"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmemory "numen/internal/adapter/session/memory"
 	reviewadapter "numen/internal/adapter/skill/review"
@@ -37,11 +37,12 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 	}
 	d := dispatcher.New(reg, st.Approvals, st.Traces)
 	d.PollInterval = time.Millisecond
-	model := fakemodel.New()
+	model := deterministicmodel.New()
 	loop := &agent.ConversationLoop{
 		Model:        model,
 		Prompt:       defaultprompt.New(),
 		Dispatcher:   d,
+		Tools:        reg,
 		Sessions:     sessions,
 		Runs:         st.Runs,
 		Traces:       st.Traces,
@@ -97,6 +98,9 @@ func TestChatEndpointReturnsRun(t *testing.T) {
 	}
 	if data["usage"] == nil || data["reliability"] == nil {
 		t.Fatalf("usage/reliability missing: %+v", data)
+	}
+	if data["modelMetrics"] == nil {
+		t.Fatalf("modelMetrics missing: %+v", data)
 	}
 	if _, ok := data["reliability"].(map[string]any)["runDuration"].(string); !ok {
 		t.Fatalf("runDuration should be a string: %+v", data["reliability"])
@@ -198,6 +202,9 @@ func TestStatusShowsStageAndBudget(t *testing.T) {
 	data := out["data"].(map[string]any)
 	if data["stage"] != "final_response" || data["maxModelCalls"] != float64(5) || data["maxToolCalls"] != float64(7) {
 		t.Fatalf("stage/budget missing: %+v", data)
+	}
+	if data["modelMetrics"] == nil {
+		t.Fatalf("run status modelMetrics missing: %+v", data)
 	}
 }
 
