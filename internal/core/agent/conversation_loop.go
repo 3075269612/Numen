@@ -195,11 +195,12 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 			calls := make([]tool.Call, 0, len(resp.ToolCalls))
 			for _, tc := range resp.ToolCalls {
 				calls = append(calls, tool.Call{
-					CallID:   newCallID(),
-					RunID:    string(r.RunID),
-					ToolName: tc.Name,
-					Status:   tool.CallQueued,
-					Input:    tc.Arguments,
+					CallID:          newCallID(),
+					ModelToolCallID: tc.ID,
+					RunID:           string(r.RunID),
+					ToolName:        tc.Name,
+					Status:          tool.CallQueued,
+					Input:           tc.Arguments,
 				})
 			}
 
@@ -267,7 +268,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				toolMsg := corectx.Message{
 					ID:         fmt.Sprintf("tool-%s-%s", r.RunID, c.CallID),
 					Role:       corectx.RoleTool,
-					ToolCallID: c.CallID,
+					ToolCallID: toolMessageCallID(c),
 					Content:    content,
 					CreatedAt:  l.now(),
 				}
@@ -587,6 +588,13 @@ func (l *ConversationLoop) emit(ctx context.Context, input ChatInput, r *run.Run
 
 func newCallID() string {
 	return fmt.Sprintf("call_%s", run.NewTraceID())
+}
+
+func toolMessageCallID(c tool.Call) string {
+	if c.ModelToolCallID != "" {
+		return c.ModelToolCallID
+	}
+	return c.CallID
 }
 
 func validateToolCalls(calls []corectx.ToolCall) error {

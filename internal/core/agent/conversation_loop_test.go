@@ -503,6 +503,40 @@ func TestModelRequestCarriesVisibleToolsOnly(t *testing.T) {
 	}
 }
 
+func TestToolMessageUsesModelToolCallID(t *testing.T) {
+	tl := newTestLoop(t)
+	callCount := 0
+	tl.model.ResponseFunc = func(corectx.ChatRequest) (corectx.ChatResponse, error) {
+		callCount++
+		if callCount == 1 {
+			return corectx.ChatResponse{
+				ToolCalls: []corectx.ToolCall{{ID: "call_model_1", Name: "calculator", Arguments: map[string]any{"expression": "1+2"}}},
+				Usage:     corectx.UsageInfo{InputTokens: 10, OutputTokens: 5},
+			}, nil
+		}
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	if _, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "calc"}); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := tl.sessions.LoadMessages("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assistantID, toolID string
+	for _, m := range messages {
+		if m.Role == corectx.RoleAssistant && len(m.ToolCalls) > 0 {
+			assistantID = m.ToolCalls[0].ID
+		}
+		if m.Role == corectx.RoleTool {
+			toolID = m.ToolCallID
+		}
+	}
+	if assistantID != "call_model_1" || toolID != "call_model_1" {
+		t.Fatalf("tool call id mismatch: assistant=%q tool=%q", assistantID, toolID)
+	}
+}
+
 func TestModelMetricsRecordedPerCall(t *testing.T) {
 	tl := newTestLoop(t)
 	callCount := 0

@@ -73,17 +73,18 @@ const (
 
 // Call is an independent failable unit.
 type Call struct {
-	CallID    string         `json:"callId"`
-	RunID     string         `json:"runId"`
-	RoleID    string         `json:"roleId,omitempty"`
-	ToolName  string         `json:"name"`
-	RiskLevel RiskLevel      `json:"riskLevel,omitempty"`
-	Status    Status         `json:"status"`
-	Input     map[string]any `json:"input"`
-	StartedAt time.Time      `json:"startedAt,omitempty"`
-	EndedAt   time.Time      `json:"endedAt,omitempty"`
-	Result    Result         `json:"result"`
-	TraceID   string         `json:"traceId,omitempty"`
+	CallID          string         `json:"callId"`
+	ModelToolCallID string         `json:"modelToolCallId,omitempty"`
+	RunID           string         `json:"runId"`
+	RoleID          string         `json:"roleId,omitempty"`
+	ToolName        string         `json:"name"`
+	RiskLevel       RiskLevel      `json:"riskLevel,omitempty"`
+	Status          Status         `json:"status"`
+	Input           map[string]any `json:"input"`
+	StartedAt       time.Time      `json:"startedAt,omitempty"`
+	EndedAt         time.Time      `json:"endedAt,omitempty"`
+	Result          Result         `json:"result"`
+	TraceID         string         `json:"traceId,omitempty"`
 }
 
 // Tool is a registered executable capability.

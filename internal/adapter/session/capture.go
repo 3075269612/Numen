@@ -6,6 +6,7 @@ import (
 
 	corectx "numen/internal/core/context"
 	"numen/internal/core/run"
+	"numen/internal/core/tool"
 )
 
 // CaptureRun appends one assistant message and one tool message per tool call
@@ -21,7 +22,7 @@ func CaptureRun(r run.Run, store corectx.SessionStore) error {
 	toolCalls := make([]corectx.ToolCall, 0, len(r.ToolCalls))
 	for _, c := range r.ToolCalls {
 		toolCalls = append(toolCalls, corectx.ToolCall{
-			ID:        c.CallID,
+			ID:        toolCallID(c),
 			Name:      c.ToolName,
 			Arguments: c.Input,
 		})
@@ -44,7 +45,7 @@ func CaptureRun(r run.Run, store corectx.SessionStore) error {
 		msg := corectx.Message{
 			ID:         fmt.Sprintf("tool-%s-%s", r.RunID, c.CallID),
 			Role:       corectx.RoleTool,
-			ToolCallID: c.CallID,
+			ToolCallID: toolCallID(c),
 			Content:    content,
 			CreatedAt:  now,
 		}
@@ -53,4 +54,11 @@ func CaptureRun(r run.Run, store corectx.SessionStore) error {
 		}
 	}
 	return nil
+}
+
+func toolCallID(c tool.Call) string {
+	if c.ModelToolCallID != "" {
+		return c.ModelToolCallID
+	}
+	return c.CallID
 }

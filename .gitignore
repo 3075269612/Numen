@@ -9,6 +9,7 @@ data/
 .gopath/
 .numen-data/
 .quickstart/
+model.json
 *.log
 .DS_Store
 Thumbs.db
