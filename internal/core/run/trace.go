@@ -33,6 +33,9 @@ const (
 	EventAutomationWriteStarted    EventType = "AUTOMATION_WRITE_STARTED"
 	EventAutomationWriteFinished   EventType = "AUTOMATION_WRITE_FINISHED"
 	EventAutomationWriteDenied     EventType = "AUTOMATION_WRITE_DENIED"
+	EventPersonaChanged            EventType = "PERSONA_CHANGED"
+	EventPersonaDenied             EventType = "PERSONA_DENIED"
+	EventPersonaResolved           EventType = "PERSONA_RESOLVED"
 )
 
 // Trace is the observable record for runs, tools, permissions, and approvals.

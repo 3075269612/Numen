@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	corectx "numen/internal/core/context"
+	"numen/internal/core/persona"
 )
 
 // SessionShow prints one session.
@@ -54,22 +55,59 @@ func (a *App) SessionList(userID string) {
 
 // ContextBuild builds a prompt and prints stable prefix plus messages.
 func (a *App) ContextBuild(sessionID, instructions string) {
+	if a.Sessions == nil {
+		Failure("tool_error", "SESSION_STORE_UNAVAILABLE", "session store not configured")
+		return
+	}
+	s, err := a.Sessions.Get(sessionID)
+	if err != nil {
+		Failure("not_found", "SESSION_NOT_FOUND", err.Error())
+		return
+	}
+	a.ContextBuildWithRole(sessionID, s.UserID, "default", instructions)
+}
+
+// ContextBuildWithRole builds a prompt with explicit user and role persona sources.
+func (a *App) ContextBuildWithRole(sessionID, userID, roleID, instructions string) {
 	if a.Sessions == nil || a.PromptBuilder == nil {
 		Failure("tool_error", "PROMPT_BUILDER_UNAVAILABLE", "prompt builder not configured")
 		return
+	}
+	session, err := a.Sessions.Get(sessionID)
+	if err != nil {
+		Failure("not_found", "SESSION_NOT_FOUND", err.Error())
+		return
+	}
+	if userID == "" {
+		userID = session.UserID
+	}
+	if userID != session.UserID {
+		Failure("denied", "IDENTITY_BOUNDARY", "user does not own session")
+		return
+	}
+	if roleID == "" {
+		roleID = "default"
 	}
 	history, err := a.Sessions.LoadMessages(sessionID)
 	if err != nil {
 		Failure("not_found", "SESSION_NOT_FOUND", err.Error())
 		return
 	}
+	sources := corectx.PromptSources{
+		RoleCard:         "Numen agent",
+		StyleConstraints: "Concise, structured, and verifiable.",
+	}
+	if a.Personas != nil {
+		sources, _, err = a.Personas.Resolve(userID, roleID)
+		if err != nil {
+			Failure("invalid", "ROLE_RESOLVE_FAILED", err.Error())
+			return
+		}
+	} else {
+		sources = persona.DefaultSources()
+	}
 	res, err := a.PromptBuilder.Build(corectx.PromptBuildRequest{
-		Sources: corectx.PromptSources{
-			RoleCard:         "Numen agent",
-			StyleConstraints: "Concise, structured, and verifiable.",
-			ToolInstructions: "Use tools when needed.",
-			SkillIndex:       "",
-		},
+		Sources:               sources,
 		History:               history,
 		TemporaryInstructions: instructions,
 	})

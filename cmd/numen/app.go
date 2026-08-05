@@ -17,6 +17,8 @@ import (
 	memwriter "numen/internal/adapter/memory/writer"
 	deterministicmodel "numen/internal/adapter/model/deterministic"
 	openaimodel "numen/internal/adapter/model/openai"
+	personafile "numen/internal/adapter/persona/file"
+	personamemory "numen/internal/adapter/persona/memory"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionadapter "numen/internal/adapter/session"
 	sessionfile "numen/internal/adapter/session/file"
@@ -37,6 +39,7 @@ import (
 	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/memory"
 	"numen/internal/core/permission"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/skill"
@@ -84,6 +87,7 @@ type app struct {
 	runtime       *agent.DefaultRuntime
 	scheduler     *reviewadapter.Scheduler
 	applier       skill.ExperienceApplier
+	personas      *persona.Service
 	version       string
 	model         string
 }
@@ -260,6 +264,18 @@ func buildApp(cfg appConfig) (*app, error) {
 		artifacts = artifactmemory.NewStore()
 	}
 
+	var personaStore persona.PersonaStore
+	if cfg.StoreMode == "file" {
+		ps, err := personafile.New(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		personaStore = ps
+	} else {
+		personaStore = personamemory.New()
+	}
+	personaService := &persona.Service{Store: personaStore, Traces: st.Traces}
+
 	d := dispatcher.New(reg, st.Approvals, st.Traces)
 	d.Executions = st.Executions
 	d.Artifacts = artifacts
@@ -290,6 +306,7 @@ func buildApp(cfg appConfig) (*app, error) {
 	loop := &agent.ConversationLoop{
 		Model:        modelClient,
 		Prompt:       promptBuilder,
+		Personas:     personaService,
 		Dispatcher:   d,
 		Tools:        reg,
 		Enablement:   enablement,
@@ -335,6 +352,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		runtime:       rt,
 		scheduler:     scheduler,
 		applier:       applier,
+		personas:      personaService,
 	}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 
 	corectx "numen/internal/core/context"
 	"numen/internal/core/memory"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -25,6 +26,7 @@ type ToolCatalog interface {
 type ConversationLoop struct {
 	Model        corectx.ModelClient
 	Prompt       corectx.PromptBuilder
+	Personas     persona.Resolver
 	Dispatcher   tool.Dispatcher
 	Tools        ToolCatalog
 	Enablement   *tool.Enablement
@@ -64,6 +66,21 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 		return l.fail(ctx, input, r, err)
 	}
 
+	sources := corectx.PromptSources{}
+	if l.Personas != nil {
+		sources, _, err = l.Personas.Resolve(string(r.UserID), string(r.RoleID))
+		if err != nil {
+			return l.fail(ctx, input, r, err)
+		}
+		if err := l.trace(ctx, input, r, run.EventPersonaResolved, map[string]any{
+			"roleCardId": sources.RoleCardID,
+			"styleIds":   sources.StyleIDs,
+			"fallback":   sources.Fallback,
+		}); err != nil {
+			return l.fail(ctx, input, r, err)
+		}
+	}
+
 	var totalInput, totalOutput int
 	var toolSuccess, toolFailure, toolDenied int
 	lastInputTokens := 0
@@ -78,14 +95,19 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 
 		l.setStage(r, run.StagePromptBuilt)
 		promptRes, err := l.Prompt.Build(corectx.PromptBuildRequest{
-			Sources:               corectx.PromptSources{},
+			Sources:               sources,
 			History:               history,
 			TemporaryInstructions: input.Instructions,
 		})
 		if err != nil {
 			return l.fail(ctx, input, r, err)
 		}
-		if err := l.trace(ctx, input, r, run.EventPromptBuilt, map[string]any{"tokenEstimate": promptRes.TokenEstimate}); err != nil {
+		if err := l.trace(ctx, input, r, run.EventPromptBuilt, map[string]any{
+			"tokenEstimate": promptRes.TokenEstimate,
+			"roleCardId":    sources.RoleCardID,
+			"styleIds":      sources.StyleIDs,
+			"fallback":      sources.Fallback,
+		}); err != nil {
 			return l.fail(ctx, input, r, err)
 		}
 
@@ -559,6 +581,12 @@ func traceAction(eventType run.EventType) string {
 		return "budget_exceeded"
 	case run.EventStreamClientDisconnected:
 		return "stream_client_disconnected"
+	case run.EventPersonaChanged:
+		return "persona_changed"
+	case run.EventPersonaDenied:
+		return "persona_denied"
+	case run.EventPersonaResolved:
+		return "persona_resolved"
 	default:
 		return string(eventType)
 	}

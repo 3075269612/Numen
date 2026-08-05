@@ -1,0 +1,8 @@
+{
+  "styleId": "concise",
+  "name": "精简列表风",
+  "format": "输出必须是一个 Markdown 无序列表，每项一行，最多 5 项；禁止 JSON 和长段落。",
+  "tone": "中性、克制、专业。",
+  "splitting": "每个要点独立成行。",
+  "enabled": false
+}

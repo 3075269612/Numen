@@ -10,6 +10,7 @@ import (
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
 	"numen/internal/core/memory"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
@@ -45,6 +46,7 @@ type App struct {
 	PromptBuilder corectx.PromptBuilder
 	Compressor    corectx.ContextCompressor
 	ModelClient   corectx.ModelClient
+	Personas      *persona.Service
 	Runtime       agent.AgentRuntime
 	Applier       skill.ExperienceApplier
 }

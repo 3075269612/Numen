@@ -45,6 +45,16 @@ numen context build --session <sessionId> [--instructions "<text>"]
 numen context compress --session <sessionId> --input-tokens <n>
 numen context checkpoints --session <sessionId>
 numen context checkpoint get <checkpointId>
+numen roles import --user <userId> --file <path>
+numen roles list --user <userId>
+numen roles show --user <userId> --role <roleId>
+numen roles enable --user <userId> --role <roleId>
+numen roles disable --user <userId> --role <roleId>
+numen styles import --user <userId> --file <path>
+numen styles list --user <userId>
+numen styles show --user <userId> --style <styleId>
+numen styles enable --user <userId> --style <styleId>
+numen styles disable --user <userId> --style <styleId>
 numen memory write --user <userId> --role <roleId> --category <category> --content "<text>"
 numen memory read --user <userId> --role <roleId> --category <category> --id <memoryId>
 numen memory archive --user <userId> --id <memoryId>
@@ -73,6 +83,8 @@ user/session/run 三层启用列表配置文件。
   ]
 }
 ```
+
+角色卡与风格条目按用户私有存储。角色卡可引用一个或多个风格条目；导入默认禁用，需显式启用。对话、REST 与 SSE 在发起时按 `roleId` 解析已启用角色卡，并把角色设定、世界背景、回复风格、示例对话与风格要求稳定写入系统提示前缀；缺少可用角色卡时回退默认 Numen 行为并记录 trace。`context build` 支持 `--user` 与 `--role` 查看对应稳定提示。
 
 ## Model Configuration
 
@@ -238,6 +250,8 @@ toolRiskLevel），不实现 stdio/HTTP 传输；未来接入的 MCP 工具必�
 - 长期记忆以 Markdown 文件为事实源，布局为
   `data-dir/memory/<userId>/<roleId>/<category>.md`，支持逻辑归档、关键词检索与
   来源追踪。
+- 角色卡与风格条目布局为 `data-dir/roles/<userId>/<roleId>.json` 与
+  `data-dir/styles/<userId>/<styleId>.json`；`--store memory` 提供等价内存行为。
 - 技能只向 Prompt 注入索引；完整 SKILL.md 通过 skills_view 按需加载。后台复盘默认
   在每次运行结束后执行，复盘产生的技能默认进入草稿/禁用状态。
 - 附件仅当轮随请求发送，不持久化附件本体。

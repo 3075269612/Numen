@@ -1,0 +1,8 @@
+{
+  "styleId": "verbose",
+  "name": "铺陈叙述风",
+  "format": "输出必须是一个 JSON 对象，仅包含 summary、method、organization 三个字段；禁止 Markdown 列表。",
+  "tone": "温暖、抒情、有画面感。",
+  "splitting": "每个字段一个值；值可以是完整句子。",
+  "enabled": false
+}

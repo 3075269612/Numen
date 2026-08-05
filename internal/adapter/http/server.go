@@ -11,6 +11,7 @@ import (
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
 	"numen/internal/core/memory"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
@@ -41,6 +42,7 @@ type App struct {
 	PromptBuilder   corectx.PromptBuilder
 	Compressor      corectx.ContextCompressor
 	ModelClient     corectx.ModelClient
+	Personas        *persona.Service
 	Runtime         agent.AgentRuntime
 	ReviewScheduler *reviewadapter.Scheduler
 }
@@ -100,6 +102,16 @@ func New(addr string, app *App) *http.Server {
 	mux.HandleFunc("POST /v1/skills/{skillId}/enable", s.handleSkillEnable)
 	mux.HandleFunc("GET /v1/reviews", s.handleReviewsList)
 	mux.HandleFunc("POST /v1/automation/writes", s.handleAutomationWrite)
+	mux.HandleFunc("GET /v1/roles", s.handleRoleList)
+	mux.HandleFunc("POST /v1/roles", s.handleRoleImport)
+	mux.HandleFunc("GET /v1/roles/{roleId}", s.handleRoleGet)
+	mux.HandleFunc("POST /v1/roles/{roleId}/enable", s.handleRoleEnable)
+	mux.HandleFunc("POST /v1/roles/{roleId}/disable", s.handleRoleDisable)
+	mux.HandleFunc("GET /v1/styles", s.handleStyleList)
+	mux.HandleFunc("POST /v1/styles", s.handleStyleImport)
+	mux.HandleFunc("GET /v1/styles/{styleId}", s.handleStyleGet)
+	mux.HandleFunc("POST /v1/styles/{styleId}/enable", s.handleStyleEnable)
+	mux.HandleFunc("POST /v1/styles/{styleId}/disable", s.handleStyleDisable)
 	return &http.Server{Addr: addr, Handler: mux}
 }
 

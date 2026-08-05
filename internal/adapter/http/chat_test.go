@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	defaultcompress "numen/internal/adapter/compression/default"
 	deterministicmodel "numen/internal/adapter/model/deterministic"
+	personamemory "numen/internal/adapter/persona/memory"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmemory "numen/internal/adapter/session/memory"
 	reviewadapter "numen/internal/adapter/skill/review"
@@ -18,6 +21,7 @@ import (
 	"numen/internal/adapter/tool/dispatcher"
 	"numen/internal/core/agent"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -38,9 +42,28 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 	d := dispatcher.New(reg, st.Approvals, st.Traces)
 	d.PollInterval = time.Millisecond
 	model := deterministicmodel.New()
+	personaService := &persona.Service{Store: personamemory.New(), Traces: st.Traces}
+	if _, err := personaService.ImportStyleEntry("u1", persona.StyleEntry{
+		StyleID: "concise", Name: "精简", Format: "一行一句", Tone: "中性", Splitting: "分行",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := personaService.SetStyleEntryEnabled("u1", "concise", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := personaService.ImportRoleCard("u1", persona.RoleCard{
+		RoleID: "professor", Name: "严谨教授", Setting: "语言学教授", WorldBackground: "东方学城", ReplyStyle: "先结论后理由",
+		StyleIDs: []string{"concise"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := personaService.SetRoleCardEnabled("u1", "professor", true); err != nil {
+		t.Fatal(err)
+	}
 	loop := &agent.ConversationLoop{
 		Model:        model,
 		Prompt:       defaultprompt.New(),
+		Personas:     personaService,
 		Dispatcher:   d,
 		Tools:        reg,
 		Sessions:     sessions,
@@ -62,6 +85,7 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		Sessions:   sessions,
 		Applier:    reviewadapter.New(nil, nil),
 		Mode:       "memory",
+		Personas:   personaService,
 	})
 	ts := httptest.NewServer(srv.Handler)
 	t.Cleanup(ts.Close)
@@ -105,6 +129,60 @@ func TestChatEndpointReturnsRun(t *testing.T) {
 	if _, ok := data["reliability"].(map[string]any)["runDuration"].(string); !ok {
 		t.Fatalf("runDuration should be a string: %+v", data["reliability"])
 	}
+}
+
+func TestChatAndStreamPersonaFinalMessageConsistent(t *testing.T) {
+	ts, _ := newChatTestServer(t)
+	body := `{"sessionId":"s1","userId":"u1","roleId":"professor","content":"你好","maxModelCalls":5,"maxToolCalls":5}`
+	resp, err := http.Post(ts.URL+"/v1/chat", "application/json", bytes.NewReader([]byte(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chatOut map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&chatOut); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	restData := chatOut["data"].(map[string]any)
+	finalMap, ok := restData["finalMessage"].(map[string]any)
+	if !ok {
+		t.Fatalf("REST finalMessage missing: %+v", chatOut)
+	}
+	restMessage, _ := finalMap["content"].(string)
+	if restMessage == "" {
+		t.Fatalf("REST finalMessage content missing: %+v", restData)
+	}
+
+	streamBody := `{"sessionId":"s2","userId":"u1","roleId":"professor","content":"你好","maxModelCalls":5,"maxToolCalls":5}`
+	resp, err = http.Post(ts.URL+"/v1/chat/stream", "application/json", bytes.NewReader([]byte(streamBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamMessage := collectStreamText(string(raw))
+	if strings.TrimSpace(streamMessage) != strings.TrimSpace(restMessage) {
+		t.Fatalf("REST/SSE final message mismatch:\nREST=%q\nSSE=%q", restMessage, streamMessage)
+	}
+}
+
+func collectStreamText(raw string) string {
+	var out strings.Builder
+	for _, line := range strings.Split(raw, "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var payload struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &payload); err == nil {
+			out.WriteString(payload.Text)
+		}
+	}
+	return out.String()
 }
 
 func TestChatRejectsActiveSession(t *testing.T) {

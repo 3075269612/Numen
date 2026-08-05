@@ -14,12 +14,14 @@ import (
 	defaultcompress "numen/internal/adapter/compression/default"
 	fakemodel "numen/internal/adapter/model/fake"
 	openaimodel "numen/internal/adapter/model/openai"
+	personamemory "numen/internal/adapter/persona/memory"
 	defaultprompt "numen/internal/adapter/prompt/default"
 	sessionmem "numen/internal/adapter/session/memory"
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
 	"numen/internal/core/agent"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -112,6 +114,7 @@ func (tl *testLoop) startRun(t *testing.T, signal *agent.InterruptSignal, input 
 		RunID:         run.NewRunID(),
 		SessionID:     "s1",
 		UserID:        "u1",
+		RoleID:        input.RoleID,
 		Status:        run.StatusRunning,
 		Stage:         run.StageStarted,
 		CreatedAt:     time.Now(),
@@ -173,6 +176,55 @@ func TestPlainChatAndStreamShareOneLoop(t *testing.T) {
 	}
 	if types[len(types)-1] != "done" {
 		t.Fatalf("stream must end with done: %v", types)
+	}
+}
+
+func TestConversationLoopInjectsRoleAndStyleSources(t *testing.T) {
+	tl := newTestLoop(t)
+	svc := &persona.Service{Store: personamemory.New(), Now: func() time.Time { return time.Unix(1700000000, 0) }}
+	if _, err := svc.ImportStyleEntry("u1", persona.StyleEntry{
+		StyleID: "concise", Name: "精简", Format: "一行一句", Tone: "中性", Splitting: "分行",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetStyleEntryEnabled("u1", "concise", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ImportRoleCard("u1", persona.RoleCard{
+		RoleID: "professor", Name: "严谨教授", Setting: "语言学教授", WorldBackground: "东方学城", ReplyStyle: "先结论后理由",
+		StyleIDs: []string{"concise"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetRoleCardEnabled("u1", "professor", true); err != nil {
+		t.Fatal(err)
+	}
+	tl.loop.Personas = svc
+	var system string
+	tl.model.ResponseFunc = func(req corectx.ChatRequest) (corectx.ChatResponse, error) {
+		for _, m := range req.Messages {
+			if m.Role == corectx.RoleSystem {
+				system = m.Content
+			}
+		}
+		return corectx.ChatResponse{Content: "done", Usage: corectx.UsageInfo{InputTokens: 10, OutputTokens: 5}}, nil
+	}
+	res, err := tl.startRun(t, agent.NewInterruptSignal(), agent.ChatInput{Content: "hi", RoleID: "professor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(system, "严谨教授") || !strings.Contains(system, "东方学城") || !strings.Contains(system, "Format:") {
+		t.Fatalf("role/style not injected into system prompt: %q", system)
+	}
+	traces, _ := tl.stores.Traces.ListByRun(string(res.Run.RunID))
+	found := false
+	for _, tr := range traces {
+		if tr.Action == "persona_resolved" && tr.Payload["roleCardId"] == "professor" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("persona_resolved trace missing: %+v", traces)
 	}
 }
 

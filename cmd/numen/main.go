@@ -57,6 +57,10 @@ func main() {
 		err = skillsCmd(os.Args[2:])
 	case "reviews":
 		err = reviewsCmd(os.Args[2:])
+	case "roles":
+		err = rolesCmd(os.Args[2:])
+	case "styles":
+		err = stylesCmd(os.Args[2:])
 	case "automation":
 		err = automationCmd(os.Args[2:])
 	case "eval":
@@ -74,7 +78,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|automation|eval|serve> ...")
+	fmt.Println("usage: numen <run|approval|trace|traces|tools|artifact|sessions|context|memory|skills|reviews|roles|styles|automation|eval|serve> ...")
 }
 
 func runCmd(args []string) error {
@@ -592,11 +596,114 @@ func serveCmd(args []string) error {
 		PromptBuilder:   a.promptBuilder,
 		Compressor:      a.compressor,
 		ModelClient:     a.modelClient,
+		Personas:        a.personas,
 		Runtime:         a.runtime,
 		ReviewScheduler: a.scheduler,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()
+}
+
+func rolesCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("roles subcommand required: import|list|show|enable|disable")
+	}
+	fs := flag.NewFlagSet("roles", flag.ContinueOnError)
+	user := fs.String("user", "", "user id")
+	role := fs.String("role", "", "role id")
+	file := fs.String("file", "", "role card json file")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, _ := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	if *user == "" {
+		return fmt.Errorf("--user required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := cliApp(a)
+	switch args[0] {
+	case "import":
+		if *file == "" {
+			return fmt.Errorf("--file required for import")
+		}
+		app.RolesImport(*user, *file)
+	case "list":
+		app.RolesList(*user)
+	case "show":
+		if *role == "" {
+			return fmt.Errorf("--role required for show")
+		}
+		app.RolesShow(*user, *role)
+	case "enable":
+		if *role == "" {
+			return fmt.Errorf("--role required for enable")
+		}
+		app.RolesSetEnabled(*user, *role, true)
+	case "disable":
+		if *role == "" {
+			return fmt.Errorf("--role required for disable")
+		}
+		app.RolesSetEnabled(*user, *role, false)
+	default:
+		return fmt.Errorf("unknown roles subcommand %q", args[0])
+	}
+	return nil
+}
+
+func stylesCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("styles subcommand required: import|list|show|enable|disable")
+	}
+	fs := flag.NewFlagSet("styles", flag.ContinueOnError)
+	user := fs.String("user", "", "user id")
+	style := fs.String("style", "", "style id")
+	file := fs.String("file", "", "style json file")
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	flags, _ := splitArgs(args[1:])
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	if *user == "" {
+		return fmt.Errorf("--user required")
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	app := cliApp(a)
+	switch args[0] {
+	case "import":
+		if *file == "" {
+			return fmt.Errorf("--file required for import")
+		}
+		app.StylesImport(*user, *file)
+	case "list":
+		app.StylesList(*user)
+	case "show":
+		if *style == "" {
+			return fmt.Errorf("--style required for show")
+		}
+		app.StylesShow(*user, *style)
+	case "enable":
+		if *style == "" {
+			return fmt.Errorf("--style required for enable")
+		}
+		app.StylesSetEnabled(*user, *style, true)
+	case "disable":
+		if *style == "" {
+			return fmt.Errorf("--style required for disable")
+		}
+		app.StylesSetEnabled(*user, *style, false)
+	default:
+		return fmt.Errorf("unknown styles subcommand %q", args[0])
+	}
+	return nil
 }
 
 func sessionsCmd(args []string) error {
@@ -669,6 +776,8 @@ func contextCmd(args []string) error {
 	case "build":
 		fs := flag.NewFlagSet("context build", flag.ContinueOnError)
 		session := fs.String("session", "", "session id")
+		user := fs.String("user", "", "user id (defaults to session owner)")
+		role := fs.String("role", "default", "role id")
 		instructions := fs.String("instructions", "", "temporary instructions")
 		storeMode := fs.String("store", "file", "memory|file")
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
@@ -682,7 +791,7 @@ func contextCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		cliApp(a).ContextBuild(*session, *instructions)
+		cliApp(a).ContextBuildWithRole(*session, *user, *role, *instructions)
 		return nil
 	case "compress":
 		fs := flag.NewFlagSet("context compress", flag.ContinueOnError)
@@ -870,8 +979,9 @@ func cliApp(a *app) *cli.App {
 		Sessions: a.sessions, Checkpoints: a.checkpoints, Memories: a.memories,
 		MemoryWriter: a.memoryWriter, Skills: a.skillsStore, Reviews: a.reviews,
 		PromptBuilder: a.promptBuilder, Compressor: a.compressor, ModelClient: a.modelClient,
-		Runtime: a.runtime,
-		Applier: a.applier,
+		Personas: a.personas,
+		Runtime:  a.runtime,
+		Applier:  a.applier,
 	}
 }
 

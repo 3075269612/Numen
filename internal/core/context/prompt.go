@@ -6,6 +6,9 @@ type PromptSources struct {
 	StyleConstraints string
 	ToolInstructions string
 	SkillIndex       string
+	RoleCardID       string
+	StyleIDs         []string
+	Fallback         bool
 }
 
 // PromptBuildRequest is the input to one prompt construction.
