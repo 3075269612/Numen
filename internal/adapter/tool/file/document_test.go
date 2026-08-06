@@ -55,6 +55,9 @@ func TestDocumentListOnlyAllowlisted(t *testing.T) {
 	if len(docs) != 1 || docs[0]["name"] != "a.md" {
 		t.Fatalf("unexpected document list: %+v", docs)
 	}
+	if docs[0]["format"] != "md" {
+		t.Fatalf("document list missing format: %+v", docs[0])
+	}
 	res = lister.Run(runCtx(), map[string]any{"path": "sub"})
 	docs = res.Data.(map[string]any)["documents"].([]map[string]any)
 	if len(docs) != 1 || docs[0]["name"] != "b.json" {

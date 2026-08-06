@@ -239,6 +239,45 @@ func TestChatMultipartRejectsBadMimeAndTraces(t *testing.T) {
 	t.Fatal("ATTACHMENT_REJECTED trace missing")
 }
 
+func TestChatStreamMultipartAcceptsImage(t *testing.T) {
+	ts, st := newChatTestServer(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("sessionId", "s3")
+	_ = mw.WriteField("userId", "u1")
+	_ = mw.WriteField("roleId", "default")
+	_ = mw.WriteField("content", "describe")
+	fw, err := mw.CreateFormFile("attachment", "vision.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(ts.URL+"/v1/chat/stream", mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "CHAT_FAILED") || strings.Contains(string(raw), "error") {
+		t.Fatalf("stream failed: %s", raw)
+	}
+	traces, _ := st.Traces.ListAll()
+	for _, tr := range traces {
+		if tr.EventType == run.EventAttachmentReceived && tr.SessionID == "s3" {
+			return
+		}
+	}
+	t.Fatal("stream ATTACHMENT_RECEIVED trace missing")
+}
+
 func TestChatAndStreamPersonaFinalMessageConsistent(t *testing.T) {
 	ts, _ := newChatTestServer(t)
 	body := `{"sessionId":"s1","userId":"u1","roleId":"professor","content":"你好","maxModelCalls":5,"maxToolCalls":5}`
