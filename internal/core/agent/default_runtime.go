@@ -173,14 +173,34 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 	}()
 
 	if !skipUser && rt.Sessions != nil {
+		attachments := make([]corectx.Attachment, 0, len(input.Attachments))
+		for _, att := range input.Attachments {
+			kind := att.Kind
+			if kind == "" {
+				kind = "image"
+			}
+			attachments = append(attachments, corectx.Attachment{
+				ID:        att.ID,
+				Kind:      kind,
+				Ref:       att.Ref,
+				SizeBytes: att.SizeBytes,
+				MimeType:  att.MimeType,
+			})
+		}
 		if err := rt.Sessions.AppendMessage(input.SessionID, corectx.Message{
-			ID:        "user-" + string(r.RunID),
-			Role:      corectx.RoleUser,
-			Content:   input.Content,
-			CreatedAt: rt.now(),
+			ID:          "user-" + string(r.RunID),
+			Role:        corectx.RoleUser,
+			Content:     input.Content,
+			Attachments: attachments,
+			CreatedAt:   rt.now(),
 		}); err != nil {
 			return RunResult{}, err
 		}
+	}
+	for _, att := range input.Attachments {
+		rt.trace(r, run.EventAttachmentReceived, map[string]any{
+			"id": att.ID, "mimeType": att.MimeType, "sizeBytes": att.SizeBytes, "ref": att.Ref,
+		})
 	}
 
 	result, err := rt.Loop.Run(ctx, &r, signal, input)

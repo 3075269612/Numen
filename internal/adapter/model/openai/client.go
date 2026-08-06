@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -221,10 +222,14 @@ func (c *Client) readStream(ctx context.Context, r io.Reader, onDelta corectx.St
 			continue
 		}
 		choice := chunk.Choices[0]
-		if choice.Delta.Content != "" {
-			contentParts = append(contentParts, choice.Delta.Content)
+		delta := choice.Delta.Content
+		if delta == "" {
+			delta = choice.Delta.ReasoningContent
+		}
+		if delta != "" {
+			contentParts = append(contentParts, delta)
 			if onDelta != nil {
-				if err := onDelta(corectx.StreamDelta{Text: choice.Delta.Content}); err != nil {
+				if err := onDelta(corectx.StreamDelta{Text: delta}); err != nil {
 					return corectx.ChatResponse{}, err
 				}
 			}
@@ -276,10 +281,21 @@ type openAIRequest struct {
 }
 
 type openAIMessage struct {
-	Role       string           `json:"role"`
-	Content    string           `json:"content,omitempty"`
-	ToolCallID string           `json:"tool_call_id,omitempty"`
-	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
+	Role             string           `json:"role"`
+	Content          any              `json:"content,omitempty"`
+	ReasoningContent string           `json:"reasoning_content,omitempty"`
+	ToolCallID       string           `json:"tool_call_id,omitempty"`
+	ToolCalls        []openAIToolCall `json:"tool_calls,omitempty"`
+}
+
+type openAIContentPart struct {
+	Type     string          `json:"type"`
+	Text     string          `json:"text,omitempty"`
+	ImageURL *openAIImageURL `json:"image_url,omitempty"`
+}
+
+type openAIImageURL struct {
+	URL string `json:"url"`
 }
 
 type openAITool struct {
@@ -317,8 +333,9 @@ type openAIChoice struct {
 }
 
 type openAIDelta struct {
-	Content   string                 `json:"content"`
-	ToolCalls []openAIStreamToolCall `json:"tool_calls"`
+	Content          string                 `json:"content"`
+	ReasoningContent string                 `json:"reasoning_content"`
+	ToolCalls        []openAIStreamToolCall `json:"tool_calls"`
 }
 
 type openAIStreamToolCall struct {
@@ -348,7 +365,12 @@ func (r openAIResponse) toResponse() (corectx.ChatResponse, error) {
 	resp := corectx.ChatResponse{}
 	if len(r.Choices) > 0 {
 		msg := r.Choices[0].Message
-		resp.Content = msg.Content
+		if text, ok := msg.Content.(string); ok {
+			resp.Content = text
+		}
+		if resp.Content == "" && msg.ReasoningContent != "" {
+			resp.Content = msg.ReasoningContent
+		}
 		resp.FinishReason = r.Choices[0].FinishReason
 		for _, tc := range msg.ToolCalls {
 			args := map[string]any{}
@@ -378,8 +400,21 @@ func toOpenAIMessages(messages []corectx.Message) []openAIMessage {
 	for _, m := range messages {
 		om := openAIMessage{
 			Role:       string(m.Role),
-			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		if len(m.ImageParts) > 0 {
+			parts := []openAIContentPart{{Type: "text", Text: m.Content}}
+			for _, img := range m.ImageParts {
+				parts = append(parts, openAIContentPart{
+					Type: "image_url",
+					ImageURL: &openAIImageURL{
+						URL: "data:" + img.MimeType + ";base64," + base64.StdEncoding.EncodeToString(img.Data),
+					},
+				})
+			}
+			om.Content = parts
+		} else {
+			om.Content = m.Content
 		}
 		for _, tc := range m.ToolCalls {
 			args, _ := json.Marshal(tc.Arguments)

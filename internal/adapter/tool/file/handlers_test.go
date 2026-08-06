@@ -151,7 +151,8 @@ func TestDocumentWriteInsideAllowlist(t *testing.T) {
 	if res.Kind != "success" {
 		t.Fatalf("document write failed: %+v", res)
 	}
-	if res := doc.Run(runCtx(), map[string]any{"path": "report.docx", "content": "x"}); res.ErrorKind != tool.KindInvalid {
-		t.Fatalf("docx should be rejected: %+v", res)
+	res = doc.Run(runCtx(), map[string]any{"path": "report.docx", "content": "# Title\n\nbody"})
+	if res.Kind != "success" || res.Data.(map[string]any)["format"] != "docx" {
+		t.Fatalf("docx should be written: %+v", res)
 	}
 }

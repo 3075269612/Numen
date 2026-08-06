@@ -127,6 +127,7 @@ numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json
 ```
 
 `apiKeyEnv` 优先于 `apiKey`；两者都为空时允许匿名请求（本地 Ollama 等场景）。
+视觉模型使用同构 OpenAI-compatible 配置，例如 `Numen/vision.json`；图片附件通过 CLI `--attach` 或 REST multipart 在当轮随请求发送。
 模型调用失败或超时以结构化 failed 终态结束，不自动重试，也不会破坏会话历史。
 每次模型调用的 token、首字延迟与总延迟会进入 run 结果与 SSE done 事件。
 
@@ -302,7 +303,8 @@ numen traces all
 - 所有文件工具只在配置的 `baseDir` 内工作。
 - 拒绝 `../`、绝对路径、符号链接/目录联接逃逸，并返回结构化 `denied`。
 - 默认读取/写入上限 10 MB，恰好等于限制允许；默认编码 UTF-8。
-- 可写格式白名单：`txt`、`md`、`csv`、`json`；docx/xlsx 等格式未实现前拒绝。
+- 可写文本格式白名单：`txt`、`md`、`csv`、`json`；文档读写格式白名单：`txt`、`md`、`csv`、`json`、`docx`、`xlsx`。
+- 图片附件 MIME 白名单默认：`image/png`、`image/jpeg`、`image/webp`、`image/gif`；附件大小上限默认与读取上限一致。
 - 每次权限判断产生 trace。
 
 ## Tool Execution
@@ -329,5 +331,5 @@ numen traces all
   `data-dir/styles/<userId>/<styleId>.json`；`--store memory` 提供等价内存行为。
 - 技能只向 Prompt 注入索引；完整 SKILL.md 通过 skills_view 按需加载。后台复盘仅在
   工具调用达到门槛、模型轮数达到门槛或显式信号命中时执行，复盘产生的技能默认进入草稿/禁用状态。
-- 附件仅当轮随请求发送，不持久化附件本体。
+- 附件仅当轮随请求发送，不持久化附件本体；历史消息只保留附件元数据（id/kind/ref/sizeBytes/mimeType），重启与 `run resume` 不恢复附件本体。
 - 本仓库不包含外部人事业务场景。

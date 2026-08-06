@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	corectx "numen/internal/core/context"
 	"numen/internal/core/persona"
 	"numen/internal/core/run"
+	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
 
@@ -82,6 +84,7 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		Traces:     st.Traces,
 		Approvals:  st.Approvals,
 		Executions: st.Executions,
+		Policy:     sandbox.DefaultPolicy(t.TempDir()),
 		Sessions:   sessions,
 		Applier:    reviewadapter.New(nil, nil),
 		Mode:       "memory",
@@ -129,6 +132,111 @@ func TestChatEndpointReturnsRun(t *testing.T) {
 	if _, ok := data["reliability"].(map[string]any)["runDuration"].(string); !ok {
 		t.Fatalf("runDuration should be a string: %+v", data["reliability"])
 	}
+}
+
+func TestChatMultipartAttachmentPersistsMetadataOnly(t *testing.T) {
+	ts, _ := newChatTestServer(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("sessionId", "s1")
+	_ = mw.WriteField("userId", "u1")
+	_ = mw.WriteField("roleId", "default")
+	_ = mw.WriteField("content", "describe")
+	fw, err := mw.CreateFormFile("attachment", "vision.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(ts.URL+"/v1/chat", mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("multipart chat failed: %d %+v", resp.StatusCode, out)
+	}
+	resp, err = http.Get(ts.URL + "/v1/sessions/s1/messages?userId=u1&roleId=default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var messagesOut map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&messagesOut); err != nil {
+		t.Fatal(err)
+	}
+	data := messagesOut["data"].(map[string]any)
+	items := data["messages"].([]any)
+	found := false
+	for _, item := range items {
+		m := item.(map[string]any)
+		if atts, ok := m["attachments"].([]any); ok && len(atts) == 1 {
+			found = true
+			att := atts[0].(map[string]any)
+			if att["mimeType"] != "image/png" {
+				t.Fatalf("attachment mime missing: %+v", att)
+			}
+			if _, hasBody := m["imageParts"]; hasBody {
+				t.Fatal("message must not contain imageParts")
+			}
+			if _, hasData := att["data"]; hasData {
+				t.Fatal("attachment must not contain body data")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("attachment metadata not persisted")
+	}
+}
+
+func TestChatMultipartRejectsBadMimeAndTraces(t *testing.T) {
+	ts, st := newChatTestServer(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("sessionId", "s1")
+	_ = mw.WriteField("userId", "u1")
+	_ = mw.WriteField("roleId", "default")
+	_ = mw.WriteField("content", "describe")
+	fw, err := mw.CreateFormFile("attachment", "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(ts.URL+"/v1/chat", mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d %+v", resp.StatusCode, out)
+	}
+	if out["error"].(map[string]any)["code"] != "ATTACHMENT_FORMAT_DENIED" {
+		t.Fatalf("unexpected error: %+v", out)
+	}
+	traces, _ := st.Traces.ListAll()
+	for _, tr := range traces {
+		if tr.EventType == run.EventAttachmentRejected {
+			return
+		}
+	}
+	t.Fatal("ATTACHMENT_REJECTED trace missing")
 }
 
 func TestChatAndStreamPersonaFinalMessageConsistent(t *testing.T) {

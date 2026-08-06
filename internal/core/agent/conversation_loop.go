@@ -65,6 +65,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 	if err != nil {
 		return l.fail(ctx, input, r, err)
 	}
+	history = attachCurrentImages(history, input.Attachments)
 
 	sources := corectx.PromptSources{}
 	if l.Personas != nil {
@@ -373,6 +374,25 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 			ModelMetrics: r.ModelMetrics,
 		}, nil
 	}
+}
+
+func attachCurrentImages(history []corectx.Message, attachments []corectx.AttachmentInput) []corectx.Message {
+	if len(attachments) == 0 {
+		return history
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == corectx.RoleUser {
+			for _, att := range attachments {
+				history[i].ImageParts = append(history[i].ImageParts, corectx.ImagePart{
+					ID:       att.ID,
+					MimeType: att.MimeType,
+					Data:     att.Data,
+				})
+			}
+			break
+		}
+	}
+	return history
 }
 
 func (l *ConversationLoop) finishInterrupted(ctx context.Context, input ChatInput, r *run.Run, signal *InterruptSignal) (RunResult, error) {

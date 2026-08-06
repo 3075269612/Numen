@@ -37,6 +37,7 @@ import (
 	"numen/internal/adapter/tool/dispatcher"
 	enablementtool "numen/internal/adapter/tool/enablement"
 	filetool "numen/internal/adapter/tool/file"
+	filecodec "numen/internal/adapter/tool/file/codec"
 	memorytool "numen/internal/adapter/tool/memory"
 	skillstool "numen/internal/adapter/tool/skills"
 	webtool "numen/internal/adapter/tool/web"
@@ -257,8 +258,8 @@ func buildApp(cfg appConfig) (*app, error) {
 		&builtin.TodoToolHandler{Store: mem},
 		&filetool.FileReadToolHandler{Policy: cfg.Policy, Traces: st.Traces},
 		&filetool.FileWriteToolHandler{Policy: cfg.Policy, Traces: st.Traces},
-		&filetool.DocumentReadToolHandler{Policy: cfg.Policy, Traces: st.Traces},
-		&filetool.DocumentWriteToolHandler{Policy: cfg.Policy, Traces: st.Traces},
+		&filetool.DocumentReadToolHandler{Policy: cfg.Policy, Traces: st.Traces, Codecs: filecodec.NewDefault()},
+		&filetool.DocumentWriteToolHandler{Policy: cfg.Policy, Traces: st.Traces, Codecs: filecodec.NewDefault()},
 		&filetool.DocumentListToolHandler{Policy: cfg.Policy, Traces: st.Traces},
 		&webtool.FetchToolHandler{},
 		&memorytool.CoreMemoryWriteToolHandler{Store: memories, Traces: st.Traces, RoleID: "default"},

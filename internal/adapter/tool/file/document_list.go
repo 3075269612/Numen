@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"numen/internal/core/document"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
@@ -61,7 +62,7 @@ func (h *DocumentListToolHandler) Run(ctx context.Context, input map[string]any)
 	}
 	docs := make([]map[string]any, 0)
 	for _, e := range entries {
-		if e.IsDir() || !h.Policy.AllowsFormat(e.Name()) {
+		if e.IsDir() || !h.Policy.AllowsDocumentFormat(e.Name()) {
 			continue
 		}
 		fi, err := e.Info()
@@ -69,8 +70,9 @@ func (h *DocumentListToolHandler) Run(ctx context.Context, input map[string]any)
 			continue
 		}
 		docs = append(docs, map[string]any{
-			"name": e.Name(),
-			"size": fi.Size(),
+			"name":   e.Name(),
+			"format": string(document.ParseFormat(filepath.Ext(e.Name()))),
+			"size":   fi.Size(),
 		})
 	}
 	sort.Slice(docs, func(i, j int) bool {

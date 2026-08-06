@@ -13,6 +13,7 @@ import (
 	"numen/internal/core/memory"
 	"numen/internal/core/persona"
 	"numen/internal/core/run"
+	"numen/internal/core/sandbox"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
 
@@ -31,6 +32,7 @@ type App struct {
 	Mode       string
 	Version    string
 	Model      string
+	Policy     sandbox.Policy
 
 	Sessions        corectx.SessionStore
 	Checkpoints     corectx.ContextCheckpointStore

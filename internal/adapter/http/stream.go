@@ -18,9 +18,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "invalid", "NOT_CONFIGURED", "agent runtime not configured")
 		return
 	}
-	var body chatRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "BAD_BODY", err.Error())
+	body, err := s.decodeChatRequest(w, r)
+	if err != nil {
+		s.writeChatDecodeError(w, err, "")
 		return
 	}
 	if body.SessionID == "" || body.UserID == "" {
@@ -70,6 +70,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		Content:      body.Content,
 		Instructions: body.Instructions,
 		EnabledTools: body.EnableTools,
+		Attachments:  body.Attachments,
 		Budget:       agent.IterationBudget{MaxModelCalls: body.MaxModelCalls, MaxToolCalls: body.MaxToolCalls},
 		EventSink:    emitter,
 	})

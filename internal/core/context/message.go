@@ -29,6 +29,14 @@ type Attachment struct {
 	Kind      string `json:"kind"`
 	Ref       string `json:"ref,omitempty"`
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	MimeType  string `json:"mimeType,omitempty"`
+}
+
+// ImagePart is the transient current-turn image body. It is never serialized.
+type ImagePart struct {
+	ID       string `json:"id"`
+	MimeType string `json:"mimeType"`
+	Data     []byte `json:"-"`
 }
 
 // Message is the smallest unit of conversation history.
@@ -39,6 +47,7 @@ type Message struct {
 	ToolCalls   []ToolCall   `json:"toolCalls,omitempty"`
 	ToolCallID  string       `json:"toolCallId,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	ImageParts  []ImagePart  `json:"-"`
 	CreatedAt   time.Time    `json:"createdAt"`
 }
 

@@ -9,11 +9,14 @@ import (
 	"strings"
 	"time"
 
+	attachmentadapter "numen/internal/adapter/attachment"
 	"numen/internal/adapter/cli"
 	adaptergovernance "numen/internal/adapter/governance"
 	"numen/internal/adapter/http"
 	adaptermcp "numen/internal/adapter/mcp"
+	corectx "numen/internal/core/context"
 	"numen/internal/core/governance"
+	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
@@ -22,6 +25,15 @@ var (
 	version   = "dev"
 	modelName = "deterministic"
 )
+
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -122,6 +134,8 @@ func chatCmd(args []string) error {
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	reviewConfig := fs.String("review-config", "", "review config file")
 	mcpConfig := fs.String("mcp-config", "", "mcp config json")
+	var attachPaths stringList
+	fs.Var(&attachPaths, "attach", "image attachment path inside baseDir (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -157,8 +171,40 @@ func chatCmd(args []string) error {
 			return err
 		}
 	}
-	cliApp(a).ChatWithRole(context.Background(), *session, *user, *role, *message, *instructions, *maxModelCalls, *maxToolCalls)
+	attachments, err := loadChatAttachments(a, *session, *user, cfg.Policy, attachPaths)
+	if err != nil {
+		return err
+	}
+	cliApp(a).ChatWithRole(context.Background(), *session, *user, *role, *message, *instructions, attachments, *maxModelCalls, *maxToolCalls)
 	return nil
+}
+
+func loadChatAttachments(a *app, session, user string, policy sandbox.Policy, paths []string) ([]corectx.AttachmentInput, error) {
+	var out []corectx.AttachmentInput
+	for _, rel := range paths {
+		att, err := attachmentadapter.LoadPath(policy.BaseDir, rel, policy)
+		if err != nil {
+			code, message := "INVALID_ATTACHMENT", err.Error()
+			if ae, ok := err.(*attachmentadapter.Error); ok {
+				code, message = ae.Code, ae.Message
+			}
+			if a != nil && a.stores != nil {
+				_ = a.stores.Traces.Append(run.Trace{
+					TraceID:   run.NewTraceID(),
+					SessionID: session,
+					UserID:    user,
+					EventType: run.EventAttachmentRejected,
+					Kind:      "attachment",
+					Action:    "attachment_rejected",
+					Detail:    map[string]any{"code": code, "message": message, "ref": rel},
+					Timestamp: time.Now(),
+				})
+			}
+			return nil, fmt.Errorf("attach %s: %w", rel, err)
+		}
+		out = append(out, att)
+	}
+	return out, nil
 }
 
 func runStart(args []string) error {
@@ -590,16 +636,22 @@ func serveCmd(args []string) error {
 	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
+	maxAttachment := fs.Int64("max-attachment-bytes", sandbox.DefaultMaxBytes, "max attachment bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
 	formats := fs.String("write-formats", strings.Join(sandbox.DefaultWriteFormats, ","), "allowed write formats")
+	documentFormats := fs.String("document-formats", strings.Join(sandbox.DefaultDocumentFormats, ","), "allowed document formats (comma separated)")
+	attachmentMimes := fs.String("attachment-mimes", strings.Join(sandbox.DefaultAttachmentMimes, ","), "allowed attachment mimes (comma separated)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	policy := sandbox.DefaultPolicy(*baseDir)
 	policy.MaxReadBytes = *maxRead
 	policy.MaxWriteBytes = *maxWrite
+	policy.MaxAttachmentBytes = *maxAttachment
 	policy.AllowedEncodings = splitList(*encodings)
 	policy.AllowedWriteFormats = splitList(*formats)
+	policy.AllowedDocumentFormats = splitList(*documentFormats)
+	policy.AllowedAttachmentMimes = splitList(*attachmentMimes)
 	if err := policy.Validate(); err != nil {
 		return err
 	}
@@ -643,6 +695,7 @@ func serveCmd(args []string) error {
 		Mode:            a.stores.Mode,
 		Version:         a.version,
 		Model:           a.model,
+		Policy:          policy,
 		Sessions:        a.sessions,
 		Checkpoints:     a.checkpoints,
 		Memories:        a.memories,

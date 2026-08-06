@@ -45,6 +45,16 @@ type ChatRequest struct {
 	Stream      bool
 }
 
+// AttachmentInput is the transient current-round attachment body.
+type AttachmentInput struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Ref       string `json:"ref,omitempty"`
+	MimeType  string `json:"mimeType"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Data      []byte `json:"-"`
+}
+
 // ChatResponse is the model-boundary response envelope.
 type ChatResponse struct {
 	Content      string

@@ -5,8 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"numen/internal/core/agent"
+	corectx "numen/internal/core/context"
 	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
@@ -136,5 +139,34 @@ func TestLoadOpenAIConfig(t *testing.T) {
 	}
 	if cfg.BaseURL != "https://example.com/v1" || cfg.Model != "m" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+}
+
+func TestFileSessionStoresAttachmentMetadataOnly(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := defaultAppConfig("file", dataDir, sandbox.DefaultPolicy(dataDir))
+	a, err := buildApp(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	_, err = a.runtime.Chat(context.Background(), agent.ChatInput{
+		SessionID: "s1", UserID: "u1", RoleID: "default", Content: "describe",
+		Attachments: []corectx.AttachmentInput{{
+			ID: "a1", Kind: "image", Ref: "vision.png", MimeType: "image/png", SizeBytes: 4, Data: []byte("body"),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dataDir, "sessions", "s1.messages.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "imageParts") || strings.Contains(string(raw), `"data":"body"`) {
+		t.Fatalf("session file must not contain attachment body: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"mimeType":"image/png"`) {
+		t.Fatalf("session file missing attachment metadata: %s", raw)
 	}
 }

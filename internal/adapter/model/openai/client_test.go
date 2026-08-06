@@ -68,6 +68,52 @@ func TestChatNonStreamResponse(t *testing.T) {
 	}
 }
 
+func TestChatSendsImageContentPart(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body openAIRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Messages) != 1 {
+			t.Fatalf("expected one message, got %d", len(body.Messages))
+		}
+		parts, ok := body.Messages[0].Content.([]any)
+		if !ok || len(parts) != 2 {
+			t.Fatalf("expected content array, got %#v", body.Messages[0].Content)
+		}
+		text := parts[0].(map[string]any)
+		image := parts[1].(map[string]any)
+		if text["type"] != "text" || text["text"] != "describe" {
+			t.Fatalf("unexpected text part: %+v", text)
+		}
+		if image["type"] != "image_url" {
+			t.Fatalf("unexpected image part: %+v", image)
+		}
+		urlPart := image["image_url"].(map[string]any)
+		if !strings.HasPrefix(urlPart["url"].(string), "data:image/png;base64,") {
+			t.Fatalf("unexpected image url: %+v", urlPart)
+		}
+		writeJSON(t, w, openAIResponse{
+			Choices: []openAIChoice{{Message: openAIMessage{Content: "ok"}, FinishReason: "stop"}},
+			Usage:   &openAIUsage{PromptTokens: 10, CompletionTokens: 5},
+		})
+	}))
+	defer ts.Close()
+	c, err := NewClient(Config{BaseURL: ts.URL + "/v1", Model: "m", Timeout: "2s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Chat(context.Background(), corectx.ChatRequest{
+		Messages: []corectx.Message{{
+			ID: "u1", Role: corectx.RoleUser, Content: "describe",
+			ImageParts: []corectx.ImagePart{{ID: "a1", MimeType: "image/png", Data: []byte{0x01, 0x02}}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestChatStreamToolCallAggregation(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

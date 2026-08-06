@@ -43,3 +43,30 @@ func TestFormatAndEncodingAllowlist(t *testing.T) {
 		t.Fatal("GBK should be rejected by default")
 	}
 }
+
+func TestDocumentAndAttachmentAllowlists(t *testing.T) {
+	p := sandbox.DefaultPolicy(t.TempDir())
+	for _, f := range []string{"a.txt", "b.docx", "c.xlsx"} {
+		if !p.AllowsDocumentFormat(f) {
+			t.Fatalf("%q should be a document format", f)
+		}
+	}
+	if p.AllowsDocumentFormat("a.pdf") {
+		t.Fatal("pdf should be rejected")
+	}
+	for _, m := range []string{"image/png", "image/jpeg", "image/webp", "image/gif"} {
+		if !p.AllowsAttachmentMime(m) {
+			t.Fatalf("%q should be allowed", m)
+		}
+	}
+	if p.AllowsAttachmentMime("application/pdf") {
+		t.Fatal("pdf mime should be rejected")
+	}
+	p.MaxAttachmentBytes = 8
+	if err := p.CheckAttachmentSize(8); err != nil {
+		t.Fatalf("attachment boundary should pass: %v", err)
+	}
+	if err := p.CheckAttachmentSize(9); err == nil {
+		t.Fatal("attachment over limit should fail")
+	}
+}

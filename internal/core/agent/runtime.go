@@ -15,6 +15,7 @@ type ChatInput struct {
 	Content      string
 	Instructions string
 	EnabledTools []string
+	Attachments  []corectx.AttachmentInput
 	Budget       IterationBudget
 	EventSink    EventSink
 }

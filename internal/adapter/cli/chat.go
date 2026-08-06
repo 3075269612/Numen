@@ -5,15 +5,16 @@ import (
 	"errors"
 
 	"numen/internal/core/agent"
+	corectx "numen/internal/core/context"
 )
 
 // Chat runs one plain-chat agent turn through the shared runtime.
 func (a *App) Chat(ctx context.Context, session, user, message, instructions string, maxModelCalls, maxToolCalls int) {
-	a.ChatWithRole(ctx, session, user, "default", message, instructions, maxModelCalls, maxToolCalls)
+	a.ChatWithRole(ctx, session, user, "default", message, instructions, nil, maxModelCalls, maxToolCalls)
 }
 
 // ChatWithRole runs one plain-chat agent turn with the full identity triple.
-func (a *App) ChatWithRole(ctx context.Context, session, user, role, message, instructions string, maxModelCalls, maxToolCalls int) {
+func (a *App) ChatWithRole(ctx context.Context, session, user, role, message, instructions string, attachments []corectx.AttachmentInput, maxModelCalls, maxToolCalls int) {
 	if a.Runtime == nil {
 		Failure("invalid", "NOT_CONFIGURED", "agent runtime not configured")
 		return
@@ -24,6 +25,7 @@ func (a *App) ChatWithRole(ctx context.Context, session, user, role, message, in
 		RoleID:       role,
 		Content:      message,
 		Instructions: instructions,
+		Attachments:  attachments,
 		Budget:       agent.IterationBudget{MaxModelCalls: maxModelCalls, MaxToolCalls: maxToolCalls},
 	})
 	if err != nil {
