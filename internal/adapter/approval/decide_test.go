@@ -48,7 +48,8 @@ type traceStore struct {
 	items []run.Trace
 }
 
-func (s *traceStore) Append(t run.Trace) error { s.items = append(s.items, t); return nil }
+func (s *traceStore) Append(t run.Trace) error                         { s.items = append(s.items, t); return nil }
+func (s *traceStore) ListAll(q ...run.TraceQuery) ([]run.Trace, error) { return nil, nil }
 func (s *traceStore) ListByRun(runID string, q ...run.TraceQuery) ([]run.Trace, error) {
 	return nil, nil
 }

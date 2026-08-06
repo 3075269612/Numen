@@ -31,7 +31,8 @@ func TestDefaultSkillWritePolicyRejectsPrivacy(t *testing.T) {
 
 type noTraceStore struct{}
 
-func (noTraceStore) Append(run.Trace) error { return nil }
+func (noTraceStore) Append(run.Trace) error                         { return nil }
+func (noTraceStore) ListAll(...run.TraceQuery) ([]run.Trace, error) { return nil, nil }
 func (noTraceStore) ListByRun(runID string, q ...run.TraceQuery) ([]run.Trace, error) {
 	return nil, nil
 }
@@ -54,7 +55,8 @@ type singleTraceStore struct {
 	tr run.Trace
 }
 
-func (s *singleTraceStore) Append(run.Trace) error { return nil }
+func (s *singleTraceStore) Append(run.Trace) error                         { return nil }
+func (s *singleTraceStore) ListAll(...run.TraceQuery) ([]run.Trace, error) { return nil, nil }
 func (s *singleTraceStore) ListByRun(runID string, q ...run.TraceQuery) ([]run.Trace, error) {
 	return nil, nil
 }

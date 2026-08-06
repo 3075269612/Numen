@@ -241,7 +241,7 @@ skills_view, todo, web_fetch
 - SSE 流在 trace 持久化后立即推送 `trace` 事件；`done` 事件携带与 `POST /v1/chat`
   一致的 `usage` 与 `reliability`。
 - trace 或工具执行记录写入失败时，run 以 `failed` 结束并返回结构化错误。
-- MCP 本期只记录桥接注册成功/失败 trace，不采集 MCP 请求级指标。
+- MCP 注册、发现失败、调用、拒绝、失败、重连均产生可查询 trace；不单独采集 MCP 请求级指标。
 
 ## Enablement
 
@@ -258,11 +258,44 @@ skills_view, todo, web_fetch
 三层取交集，空层不限制；被禁用工具不可见，直接调用返回结构化 `TOOL_DISABLED`。
 每次工具调用、权限判定与外置均产生 trace 并写入执行记录。
 
-## MCP (Reserved)
+## MCP (Stdio)
 
-MCP 本期只交付桥接接口与配置模型（serverId、enabled、transportType、prefix、
-toolRiskLevel），不实现 stdio/HTTP 传输；未来接入的 MCP 工具必须进入同一注册表并走
-相同权限、trace 与执行记录路径。
+MCP 已支持真实 stdio 传输：运维通过 `--mcp-config <json>` 配置一个或多个外部服务，启动时
+连接服务、发现工具、规范化命名并注册进统一工具列表。MCP 工具与内置工具共用权限、审批、
+trace、执行记录与 artifact 外置路径；单服务崩溃、超时或调用失败时自动重连并重试一次，
+发现失败不会终止主进程。HTTP 传输仍保留为后续阶段。
+
+示例配置 `mcp.json`：
+
+```json
+{
+  "servers": [
+    {
+      "serverId": "demo",
+      "enabled": true,
+      "transportType": "stdio",
+      "command": "python",
+      "args": ["testdata/mcp/echo_mcp_server.py"],
+      "env": ["NUMEN_MCP_FAIL_ONCE_STATE=.quickstart-013/fail-once.marker"],
+      "prefix": "mcp_demo_",
+      "toolRiskLevel": "medium",
+      "timeout": "10s"
+    }
+  ]
+}
+```
+
+使用方式：
+
+```text
+numen tools list --mcp-config mcp.json
+numen run start --session s1 --user u1 --mcp-config mcp.json --tools '[{"name":"mcp_demo_echo","input":{"message":"hi"}}]'
+numen serve --addr 127.0.0.1:8787 --mcp-config mcp.json
+numen traces all
+```
+
+新增 trace 事件：`MCP_DISCOVERY_FAILED`、`MCP_RECONNECTED`、`MCP_CALL_RETRIED`；
+注册成功/失败沿用 `MCP_BRIDGE_REGISTERED`/`MCP_BRIDGE_REGISTRATION_FAILED`。
 
 ## File Sandbox
 

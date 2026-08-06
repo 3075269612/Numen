@@ -3,16 +3,19 @@ package mcp
 import (
 	"fmt"
 	"regexp"
+	"time"
 
 	"numen/internal/core/tool"
 )
 
-// TransportType is a placeholder; transports are not implemented this phase.
+// TransportType identifies the configured MCP transport.
 type TransportType string
 
 const (
 	TransportStdio TransportType = "stdio"
 	TransportHTTP  TransportType = "http"
+
+	DefaultTimeout = 10 * time.Second
 )
 
 var prefixRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -22,8 +25,12 @@ type ServerConfig struct {
 	ServerID      string         `json:"serverId"`
 	Enabled       bool           `json:"enabled"`
 	TransportType TransportType  `json:"transportType"`
+	Command       string         `json:"command,omitempty"`
+	Args          []string       `json:"args,omitempty"`
+	Env           []string       `json:"env,omitempty"`
 	Prefix        string         `json:"prefix,omitempty"`
 	ToolRiskLevel tool.RiskLevel `json:"toolRiskLevel,omitempty"`
+	Timeout       string         `json:"timeout,omitempty"`
 }
 
 // Validate checks the config without connecting to any transport.
@@ -36,6 +43,14 @@ func (c ServerConfig) Validate() error {
 	default:
 		return fmt.Errorf("unsupported transportType %q", c.TransportType)
 	}
+	if c.TransportType == TransportStdio && c.Command == "" {
+		return fmt.Errorf("stdio server command required")
+	}
+	if c.Timeout != "" {
+		if _, err := time.ParseDuration(c.Timeout); err != nil {
+			return fmt.Errorf("invalid timeout %q: %w", c.Timeout, err)
+		}
+	}
 	if c.Prefix != "" && !prefixRe.MatchString(c.Prefix) {
 		return fmt.Errorf("invalid prefix %q", c.Prefix)
 	}
@@ -43,6 +58,18 @@ func (c ServerConfig) Validate() error {
 		return fmt.Errorf("invalid toolRiskLevel %q", c.ToolRiskLevel)
 	}
 	return nil
+}
+
+// StdTimeout returns the per-call timeout with the default applied.
+func (c ServerConfig) StdTimeout() time.Duration {
+	if c.Timeout == "" {
+		return DefaultTimeout
+	}
+	d, err := time.ParseDuration(c.Timeout)
+	if err != nil {
+		return DefaultTimeout
+	}
+	return d
 }
 
 // ToolDescriptor is a remote tool description from a future MCP server.

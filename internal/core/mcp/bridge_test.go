@@ -12,8 +12,10 @@ func TestServerConfigValidation(t *testing.T) {
 		ServerID:      "demo",
 		Enabled:       false,
 		TransportType: mcp.TransportStdio,
+		Command:       "python3",
 		Prefix:        "mcp_demo_",
 		ToolRiskLevel: tool.RiskMedium,
+		Timeout:       "10s",
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
@@ -27,5 +29,15 @@ func TestServerConfigValidation(t *testing.T) {
 	bad2.ToolRiskLevel = "none"
 	if err := bad2.Validate(); err == nil {
 		t.Fatal("invalid risk accepted")
+	}
+	bad3 := valid
+	bad3.Command = ""
+	if err := bad3.Validate(); err == nil {
+		t.Fatal("missing stdio command accepted")
+	}
+	bad4 := valid
+	bad4.Timeout = "bogus"
+	if err := bad4.Validate(); err == nil {
+		t.Fatal("invalid timeout accepted")
 	}
 }

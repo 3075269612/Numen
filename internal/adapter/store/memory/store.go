@@ -100,6 +100,28 @@ func (s *TraceStore) Append(t run.Trace) error {
 	return nil
 }
 
+func (s *TraceStore) ListAll(query ...run.TraceQuery) ([]run.Trace, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]run.Trace, 0, len(s.traces))
+	for _, t := range s.traces {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Timestamp.Equal(out[j].Timestamp) {
+			return out[i].Timestamp.Before(out[j].Timestamp)
+		}
+		if out[i].Step != out[j].Step {
+			return out[i].Step < out[j].Step
+		}
+		return out[i].TraceID < out[j].TraceID
+	})
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
+}
+
 func (s *TraceStore) ListByRun(runID string, query ...run.TraceQuery) ([]run.Trace, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

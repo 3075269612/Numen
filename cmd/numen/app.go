@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -11,6 +14,7 @@ import (
 	artifactmemory "numen/internal/adapter/artifact/memory"
 	defaultcompress "numen/internal/adapter/compression/default"
 	adaptermcp "numen/internal/adapter/mcp"
+	stdio "numen/internal/adapter/mcp/stdio"
 	dedupeadapter "numen/internal/adapter/memory/dedupe"
 	memoryfile "numen/internal/adapter/memory/file"
 	fusionadapter "numen/internal/adapter/memory/fusion"
@@ -67,8 +71,6 @@ type appConfig struct {
 	ModelConfigPath    string
 	SemanticConfigPath string
 	McpServers         []coremcp.ServerConfig
-	McpDescriptors     []coremcp.ToolDescriptor
-	McpHandlerFactory  func(tool.Definition) tool.Tool
 }
 
 type app struct {
@@ -95,6 +97,7 @@ type app struct {
 	scheduler     *reviewadapter.Scheduler
 	applier       skill.ExperienceApplier
 	personas      *persona.Service
+	mcpClosers    []io.Closer
 	version       string
 	model         string
 }
@@ -298,18 +301,21 @@ func buildApp(cfg appConfig) (*app, error) {
 		}
 	}
 
+	var mcpClosers []io.Closer
+	if len(cfg.McpServers) > 0 {
+		var err error
+		mcpClosers, err = registerMcpServers(context.Background(), reg, st.Traces, cfg.McpServers)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	enablement, err := enablementtool.Load(cfg.EnablementFile)
 	if err != nil {
 		return nil, err
 	}
 	if err := enablementtool.Validate(enablement, reg.Names()); err != nil {
 		return nil, err
-	}
-
-	if len(cfg.McpServers) > 0 {
-		if err := registerMcpServers(reg, st.Traces, cfg.McpServers, cfg.McpDescriptors, cfg.McpHandlerFactory); err != nil {
-			return nil, err
-		}
 	}
 
 	var artifacts artifact.Store
@@ -416,6 +422,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		scheduler:     scheduler,
 		applier:       applier,
 		personas:      personaService,
+		mcpClosers:    mcpClosers,
 	}, nil
 }
 
@@ -467,52 +474,53 @@ func loadSemanticConfig(path string) (memory.SemanticConfig, error) {
 	return cfg.Normalize()
 }
 
-func registerMcpServers(reg *tool.Registry, traces run.TraceStore, servers []coremcp.ServerConfig, descriptors []coremcp.ToolDescriptor, newHandler func(tool.Definition) tool.Tool) error {
-	if newHandler == nil {
-		for _, server := range servers {
-			if !server.Enabled {
-				continue
-			}
-			_ = traces.Append(run.Trace{
-				TraceID:   run.NewTraceID(),
-				Step:      -1,
-				EventType: run.EventMcpBridgeRegistrationFail,
-				Payload:   map[string]any{"serverId": server.ServerID, "error": "MCP handler factory required"},
-				Kind:      "mcp",
-				Action:    "mcp_bridge_registration_failed",
-				Timestamp: time.Now(),
-			})
-		}
-		return fmt.Errorf("MCP transport not implemented this phase; handler factory required to register tools")
-	}
+func registerMcpServers(ctx context.Context, reg *tool.Registry, traces run.TraceStore, servers []coremcp.ServerConfig) ([]io.Closer, error) {
+	var closers []io.Closer
 	for _, server := range servers {
 		if !server.Enabled {
 			continue
 		}
 		if err := server.Validate(); err != nil {
-			return fmt.Errorf("invalid MCP server %q: %w", server.ServerID, err)
+			return nil, fmt.Errorf("invalid MCP server %q: %w", server.ServerID, err)
 		}
-		if err := adaptermcp.Register(reg, server, descriptors, newHandler); err != nil {
+		tr, err := stdio.New(server, traces)
+		if err != nil {
+			return nil, err
+		}
+		before := len(reg.Names())
+		if err := adaptermcp.RegisterFromTransport(ctx, reg, tr, server); err != nil {
 			_ = traces.Append(run.Trace{
 				TraceID:   run.NewTraceID(),
 				Step:      -1,
-				EventType: run.EventMcpBridgeRegistrationFail,
+				EventType: run.EventMcpDiscoveryFailed,
 				Payload:   map[string]any{"serverId": server.ServerID, "error": err.Error()},
 				Kind:      "mcp",
-				Action:    "mcp_bridge_registration_failed",
+				Action:    "mcp_discovery_failed",
 				Timestamp: time.Now(),
 			})
-			return err
+			_ = tr.Close()
+			continue
 		}
+		closers = append(closers, tr)
 		_ = traces.Append(run.Trace{
 			TraceID:   run.NewTraceID(),
 			Step:      -1,
 			EventType: run.EventMcpBridgeRegistered,
-			Payload:   map[string]any{"serverId": server.ServerID, "toolCount": len(descriptors)},
+			Payload:   map[string]any{"serverId": server.ServerID, "toolCount": len(reg.Names()) - before},
 			Kind:      "mcp",
 			Action:    "mcp_bridge_registered",
 			Timestamp: time.Now(),
 		})
 	}
-	return nil
+	return closers, nil
+}
+
+func (a *app) Close() error {
+	var errs []error
+	for _, closer := range a.mcpClosers {
+		if err := closer.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

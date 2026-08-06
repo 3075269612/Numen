@@ -28,6 +28,9 @@ const (
 	EventStreamClientDisconnected  EventType = "STREAM_CLIENT_DISCONNECTED"
 	EventMcpBridgeRegistered       EventType = "MCP_BRIDGE_REGISTERED"
 	EventMcpBridgeRegistrationFail EventType = "MCP_BRIDGE_REGISTRATION_FAILED"
+	EventMcpDiscoveryFailed        EventType = "MCP_DISCOVERY_FAILED"
+	EventMcpReconnected            EventType = "MCP_RECONNECTED"
+	EventMcpCallRetried            EventType = "MCP_CALL_RETRIED"
 	EventApprovalRequested         EventType = "APPROVAL_REQUESTED"
 	EventApprovalDecided           EventType = "APPROVAL_DECIDED"
 	EventAutomationWriteStarted    EventType = "AUTOMATION_WRITE_STARTED"
@@ -84,6 +87,7 @@ type Trace struct {
 // TraceStore persists and queries traces.
 type TraceStore interface {
 	Append(Trace) error
+	ListAll(query ...TraceQuery) ([]Trace, error)
 	ListByRun(runID string, query ...TraceQuery) ([]Trace, error)
 	ListBySession(sessionID string, query ...TraceQuery) ([]Trace, error)
 	Get(traceID string) (Trace, error)

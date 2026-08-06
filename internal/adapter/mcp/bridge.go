@@ -12,7 +12,6 @@ import (
 var sanitizeRe = regexp.MustCompile(`[^a-z0-9_]`)
 
 // Bridge converts remote tool descriptors into unified definitions.
-// It intentionally contains no transport implementation this phase.
 type Bridge struct{}
 
 func (Bridge) Convert(c coremcp.ServerConfig, descriptors []coremcp.ToolDescriptor) ([]tool.Definition, error) {

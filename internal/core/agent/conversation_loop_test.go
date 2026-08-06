@@ -844,7 +844,8 @@ func TestInvalidToolCallParsedFailure(t *testing.T) {
 
 type failingTraceStore struct{}
 
-func (failingTraceStore) Append(run.Trace) error { return errors.New("trace write failed") }
+func (failingTraceStore) Append(run.Trace) error                         { return errors.New("trace write failed") }
+func (failingTraceStore) ListAll(...run.TraceQuery) ([]run.Trace, error) { return nil, nil }
 func (failingTraceStore) ListByRun(string, ...run.TraceQuery) ([]run.Trace, error) {
 	return nil, nil
 }

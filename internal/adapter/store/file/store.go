@@ -129,6 +129,46 @@ func (s *TraceStore) Append(t run.Trace) error {
 	return appendLine(path, t)
 }
 
+func (s *TraceStore) ListAll(query ...run.TraceQuery) ([]run.Trace, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	dir := filepath.Join(s.root, "traces")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []run.Trace
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		lines, err := readLines(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range lines {
+			var t run.Trace
+			if err := json.Unmarshal(line, &t); err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Timestamp.Equal(out[j].Timestamp) {
+			return out[i].Timestamp.Before(out[j].Timestamp)
+		}
+		if out[i].Step != out[j].Step {
+			return out[i].Step < out[j].Step
+		}
+		return out[i].TraceID < out[j].TraceID
+	})
+	if len(query) == 0 {
+		return out, nil
+	}
+	return run.PageTraces(out, query[0]).Items, nil
+}
+
 func (s *TraceStore) ListByRun(runID string, query ...run.TraceQuery) ([]run.Trace, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

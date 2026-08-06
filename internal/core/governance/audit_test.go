@@ -9,7 +9,8 @@ import (
 
 type failTraceStore struct{}
 
-func (failTraceStore) Append(run.Trace) error { return errors.New("disk full") }
+func (failTraceStore) Append(run.Trace) error                         { return errors.New("disk full") }
+func (failTraceStore) ListAll(...run.TraceQuery) ([]run.Trace, error) { return nil, nil }
 func (failTraceStore) ListByRun(runID string, query ...run.TraceQuery) ([]run.Trace, error) {
 	return nil, nil
 }

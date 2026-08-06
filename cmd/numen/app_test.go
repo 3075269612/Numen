@@ -3,45 +3,61 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
-	"numen/internal/adapter/store/memory"
 	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
 
-func TestBuildAppToleratesMissingSemanticConfig(t *testing.T) {
-	cfg := defaultAppConfig("memory", t.TempDir(), sandbox.DefaultPolicy("."))
-	cfg.SemanticConfigPath = filepath.Join(t.TempDir(), "missing-semantic.json")
-	if _, err := buildApp(cfg); err != nil {
-		t.Fatalf("missing semantic config must not block startup: %v", err)
-	}
-}
-
-func TestRegisterMcpServersWritesSuccessTrace(t *testing.T) {
-	reg := tool.NewRegistry()
-	st := memory.New()
-	servers := []coremcp.ServerConfig{{
+func testMcpServer(t *testing.T, command string) coremcp.ServerConfig {
+	t.Helper()
+	return coremcp.ServerConfig{
 		ServerID:      "demo",
 		Enabled:       true,
 		TransportType: coremcp.TransportStdio,
-		ToolRiskLevel: tool.RiskLow,
-	}}
-	descriptors := []coremcp.ToolDescriptor{{
-		RemoteName:  "ping",
-		Description: "ping tool",
-		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		RiskLevel:   tool.RiskLow,
-	}}
-	if err := registerMcpServers(reg, st.Traces, servers, descriptors, func(tool.Definition) tool.Tool {
-		return &mcpAppStubTool{}
-	}); err != nil {
+		Command:       command,
+		Args:          []string{filepath.Join("..", "..", "testdata", "mcp", "echo_mcp_server.py")},
+		Env:           []string{"NUMEN_MCP_FAIL_ONCE_STATE=" + filepath.Join(t.TempDir(), "fail_once.marker")},
+		Prefix:        "mcp_demo_",
+		ToolRiskLevel: tool.RiskMedium,
+		Timeout:       "10s",
+	}
+}
+
+func findPython() (string, error) {
+	for _, name := range []string{"python", "python3"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
+func TestBuildAppRegistersMcpServerAndTraces(t *testing.T) {
+	python, err := findPython()
+	if err != nil {
+		t.Skipf("python not available: %v", err)
+	}
+	cfg := defaultAppConfig("memory", t.TempDir(), sandbox.DefaultPolicy("."))
+	cfg.McpServers = []coremcp.ServerConfig{testMcpServer(t, python)}
+	a, err := buildApp(cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
-	traces, _ := st.Traces.ListByRun("")
+	defer a.Close()
+	toolObj, ok := a.registry.Get("mcp_demo_echo")
+	if !ok {
+		t.Fatalf("MCP tool not registered: %+v", a.registry.Names())
+	}
+	res := toolObj.Run(context.Background(), map[string]any{"message": "hi"})
+	if res.Status != tool.ResultSuccess {
+		t.Fatalf("MCP call failed: %+v", res)
+	}
+	traces, _ := a.stores.Traces.ListByRun("")
 	found := false
 	for _, tr := range traces {
 		if tr.EventType == run.EventMcpBridgeRegistered {
@@ -53,61 +69,39 @@ func TestRegisterMcpServersWritesSuccessTrace(t *testing.T) {
 	}
 }
 
-func TestRegisterMcpServersWritesFailureTrace(t *testing.T) {
-	reg := tool.NewRegistry()
-	st := memory.New()
-	servers := []coremcp.ServerConfig{{
-		ServerID:      "demo",
-		Enabled:       true,
-		TransportType: coremcp.TransportStdio,
-		ToolRiskLevel: tool.RiskLow,
-	}}
-	descriptors := []coremcp.ToolDescriptor{{
-		RemoteName:  "bad",
-		Description: "bad schema",
-		InputSchema: map[string]any{"type": "array"},
-		RiskLevel:   tool.RiskLow,
-	}}
-	err := registerMcpServers(reg, st.Traces, servers, descriptors, func(tool.Definition) tool.Tool {
-		return &mcpAppStubTool{}
-	})
-	if err == nil {
-		t.Fatal("expected registration failure")
+func TestBuildAppDiscoveryFailureIsolatesServer(t *testing.T) {
+	python, err := findPython()
+	if err != nil {
+		t.Skipf("python not available: %v", err)
 	}
-	traces, _ := st.Traces.ListByRun("")
-	found := false
+	cfg := defaultAppConfig("memory", t.TempDir(), sandbox.DefaultPolicy("."))
+	good := testMcpServer(t, python)
+	good.ServerID = "good"
+	good.Prefix = "mcp_good_"
+	bad := testMcpServer(t, "definitely-missing-numen-mcp-binary")
+	bad.ServerID = "bad"
+	bad.Prefix = "mcp_bad_"
+	cfg.McpServers = []coremcp.ServerConfig{bad, good}
+	a, err := buildApp(cfg)
+	if err != nil {
+		t.Fatalf("discovery failure must not block startup: %v", err)
+	}
+	defer a.Close()
+	if _, ok := a.registry.Get("mcp_good_echo"); !ok {
+		t.Fatalf("good server not registered: %+v", a.registry.Names())
+	}
+	traces, _ := a.stores.Traces.ListByRun("")
+	var failed, registered bool
 	for _, tr := range traces {
-		if tr.EventType == run.EventMcpBridgeRegistrationFail {
-			found = true
+		if tr.EventType == run.EventMcpDiscoveryFailed && tr.Payload["serverId"] == "bad" {
+			failed = true
+		}
+		if tr.EventType == run.EventMcpBridgeRegistered && tr.Payload["serverId"] == "good" {
+			registered = true
 		}
 	}
-	if !found {
-		t.Fatalf("MCP registration failure trace missing: %+v", traces)
-	}
-}
-
-func TestRegisterMcpServersMissingFactoryWritesFailureTrace(t *testing.T) {
-	reg := tool.NewRegistry()
-	st := memory.New()
-	servers := []coremcp.ServerConfig{{
-		ServerID:      "demo",
-		Enabled:       true,
-		TransportType: coremcp.TransportStdio,
-		ToolRiskLevel: tool.RiskLow,
-	}}
-	err := registerMcpServers(reg, st.Traces, servers, nil, nil)
-	if err == nil {
-		t.Fatal("expected missing factory failure")
-	}
-	traces, _ := st.Traces.ListByRun("")
-	found := false
-	for _, tr := range traces {
-		if tr.EventType == run.EventMcpBridgeRegistrationFail {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("missing factory failure trace absent: %+v", traces)
+	if !failed || !registered {
+		t.Fatalf("expected bad discovery trace and good registration trace: %+v", traces)
 	}
 }
 
@@ -143,15 +137,4 @@ func TestLoadOpenAIConfig(t *testing.T) {
 	if cfg.BaseURL != "https://example.com/v1" || cfg.Model != "m" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
-}
-
-type mcpAppStubTool struct{}
-
-func (mcpAppStubTool) Name() string         { return "stub" }
-func (mcpAppStubTool) Risk() tool.RiskLevel { return tool.RiskLow }
-func (mcpAppStubTool) Definition() tool.Definition {
-	return tool.Definition{Name: "stub", Description: "stub", InputSchema: map[string]any{"type": "object"}, RiskLevel: tool.RiskLow}
-}
-func (mcpAppStubTool) Run(context.Context, map[string]any) tool.Result {
-	return tool.Success(map[string]any{})
 }

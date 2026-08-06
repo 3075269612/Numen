@@ -12,6 +12,7 @@ import (
 	"numen/internal/adapter/cli"
 	adaptergovernance "numen/internal/adapter/governance"
 	"numen/internal/adapter/http"
+	adaptermcp "numen/internal/adapter/mcp"
 	"numen/internal/core/governance"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
@@ -120,6 +121,7 @@ func chatCmd(args []string) error {
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	reviewConfig := fs.String("review-config", "", "review config file")
+	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -137,6 +139,9 @@ func chatCmd(args []string) error {
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
 	cfg.ReviewConfigPath = *reviewConfig
+	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
+		return err
+	}
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
@@ -177,6 +182,7 @@ func runStart(args []string) error {
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	reviewConfig := fs.String("review-config", "", "review config file")
+	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -213,6 +219,9 @@ func runStart(args []string) error {
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
 	cfg.ReviewConfigPath = *reviewConfig
+	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
+		return err
+	}
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -361,7 +370,7 @@ func approvalCmd(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("approval subcommand required: list|approve|reject")
 	}
-	flags, pos := splitArgs(args[1:])
+	flags, pos := splitArgs(args)
 	fs := flag.NewFlagSet("approval", flag.ContinueOnError)
 	status := fs.String("status", "", "filter status")
 	by := fs.String("by", "", "decider user id")
@@ -424,9 +433,20 @@ func traceCmd(args []string) error {
 }
 
 func tracesCmd(args []string) error {
-	if len(args) < 1 || args[0] != "session" {
-		return fmt.Errorf("usage: numen traces session <sessionId> [--page 1] [--page-size 100]")
+	if len(args) == 0 {
+		return fmt.Errorf("traces subcommand required: session|all")
 	}
+	switch args[0] {
+	case "session":
+		return tracesSession(args[1:])
+	case "all":
+		return tracesAll(args[1:])
+	default:
+		return fmt.Errorf("unknown traces subcommand %q", args[0])
+	}
+}
+
+func tracesSession(args []string) error {
 	fs := flag.NewFlagSet("traces session", flag.ContinueOnError)
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
@@ -444,6 +464,23 @@ func tracesCmd(args []string) error {
 		return err
 	}
 	cliApp(a).SessionTraces(pos[0], *page, *pageSize)
+	return nil
+}
+
+func tracesAll(args []string) error {
+	fs := flag.NewFlagSet("traces all", flag.ContinueOnError)
+	storeMode := fs.String("store", "file", "memory|file")
+	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	page := fs.Int("page", 1, "page number")
+	pageSize := fs.Int("page-size", 100, "page size (max 500)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	if err != nil {
+		return err
+	}
+	cliApp(a).AllTraces(*page, *pageSize)
 	return nil
 }
 
@@ -469,11 +506,15 @@ func toolsList(args []string) error {
 	enablement := fs.String("enablement", "", "enablement config file")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
 	cfg.EnablementFile = *enablement
+	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
+		return err
+	}
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
@@ -546,6 +587,7 @@ func serveCmd(args []string) error {
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	reviewConfig := fs.String("review-config", "", "review config file")
+	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -569,6 +611,9 @@ func serveCmd(args []string) error {
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
 	cfg.ReviewConfigPath = *reviewConfig
+	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
+		return err
+	}
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -1065,6 +1110,18 @@ func splitList(s string) []string {
 
 func loadGovernanceConfig(path, baseDir string) (governance.GovernanceConfig, error) {
 	return adaptergovernance.Load(path, baseDir)
+}
+
+func applyMcpConfig(cfg *appConfig, path string) error {
+	if path == "" {
+		return nil
+	}
+	mcfg, err := adaptermcp.Load(path)
+	if err != nil {
+		return err
+	}
+	cfg.McpServers = mcfg.Servers
+	return nil
 }
 
 // splitArgs separates flags and positional args regardless of order.
