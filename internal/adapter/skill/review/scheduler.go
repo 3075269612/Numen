@@ -61,6 +61,7 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 		confidence = policy.ExplicitConfidence
 	}
 	memoryWrites, skillWrites := s.reviewPlans(r, roleID, confidence, messages, sourceTraceID)
+	s.traceTriggered(r, decision)
 	review := skill.ExperienceReview{
 		ReviewID:      fmt.Sprintf("review-%s", r.RunID),
 		RunID:         string(r.RunID),
@@ -187,6 +188,29 @@ func (s *Scheduler) traceSkip(r run.Run, reason string) {
 		Kind:      "review",
 		Action:    run.ReviewSkipped,
 		Detail:    map[string]any{"reason": reason},
+		Timestamp: time.Now(),
+	}
+	if err := s.Traces.Append(tr); err == nil && s.OnTrace != nil {
+		s.OnTrace(tr)
+	}
+}
+
+func (s *Scheduler) traceTriggered(r run.Run, decision TriggerDecision) {
+	if s.Traces == nil {
+		return
+	}
+	tr := run.Trace{
+		TraceID:   run.NewTraceID(),
+		RunID:     string(r.RunID),
+		SessionID: string(r.SessionID),
+		UserID:    string(r.UserID),
+		RoleID:    string(r.RoleID),
+		Kind:      "review",
+		Action:    run.ReviewTriggered,
+		Detail: map[string]any{
+			"triggerKind":   decision.Kind,
+			"triggerReason": decision.Reason,
+		},
 		Timestamp: time.Now(),
 	}
 	if err := s.Traces.Append(tr); err == nil && s.OnTrace != nil {

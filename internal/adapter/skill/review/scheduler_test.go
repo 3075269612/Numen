@@ -127,10 +127,12 @@ func TestSchedulerOnTraceReceivesReviewEvents(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(got) != 2 {
-		t.Fatalf("expected 2 onTrace events, got %+v", got)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 onTrace events, got %+v", got)
 	}
-	if got[0].EventType != run.EventBackgroundReviewStarted || got[1].EventType != run.EventBackgroundReviewFinished {
+	if got[0].Action != run.ReviewTriggered ||
+		got[1].EventType != run.EventBackgroundReviewStarted ||
+		got[2].EventType != run.EventBackgroundReviewFinished {
 		t.Fatalf("unexpected onTrace events: %+v", got)
 	}
 }
