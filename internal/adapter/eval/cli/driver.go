@@ -40,9 +40,9 @@ type envelope struct {
 }
 
 type chatData struct {
-	RunID     string `json:"runId"`
-	SessionID string `json:"sessionId"`
-	Status    string `json:"status"`
+	RunID        string `json:"runId"`
+	SessionID    string `json:"sessionId"`
+	Status       string `json:"status"`
 	FinalMessage struct {
 		Content string `json:"content"`
 	} `json:"finalMessage"`

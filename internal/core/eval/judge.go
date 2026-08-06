@@ -5,10 +5,10 @@ import "context"
 // JudgeScore is one judge sample across the quality dimensions. Values are
 // 1-5 integers; a dimension that does not apply may be nil.
 type JudgeScore struct {
-	Relevance         *int `json:"relevance,omitempty"`
+	Relevance          *int `json:"relevance,omitempty"`
 	PersonaConsistency *int `json:"personaConsistency,omitempty"`
-	ToolUsage         *int `json:"toolUsage,omitempty"`
-	Overall           *int `json:"overall,omitempty"`
+	ToolUsage          *int `json:"toolUsage,omitempty"`
+	Overall            *int `json:"overall,omitempty"`
 }
 
 // Judge is an optional quality scorer independent of the agent under test.

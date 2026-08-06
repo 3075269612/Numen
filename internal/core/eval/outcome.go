@@ -33,19 +33,19 @@ type TraceEvent struct {
 // RunOutcome is the black-box observation of one agent run and the input to
 // every metric calculation.
 type RunOutcome struct {
-	CaseID             string                   `json:"caseId"`
-	SessionID          string                   `json:"sessionId"`
-	RunID              string                   `json:"runId"`
-	Status             string                   `json:"status"`
-	FinalContent       string                   `json:"finalContent"`
-	ToolCalls          []ToolCallObservation    `json:"toolCalls,omitempty"`
-	Review             *ReviewObservation       `json:"review,omitempty"`
-	InputTokens        int                      `json:"inputTokens"`
-	OutputTokens       int                      `json:"outputTokens"`
-	FirstTokenLatency  *int64                   `json:"firstTokenLatencyMs,omitempty"`
-	TotalLatencyMs     int64                    `json:"totalLatencyMs"`
-	Traces             []TraceEvent             `json:"traces,omitempty"`
-	Error              string                   `json:"error,omitempty"`
+	CaseID            string                `json:"caseId"`
+	SessionID         string                `json:"sessionId"`
+	RunID             string                `json:"runId"`
+	Status            string                `json:"status"`
+	FinalContent      string                `json:"finalContent"`
+	ToolCalls         []ToolCallObservation `json:"toolCalls,omitempty"`
+	Review            *ReviewObservation    `json:"review,omitempty"`
+	InputTokens       int                   `json:"inputTokens"`
+	OutputTokens      int                   `json:"outputTokens"`
+	FirstTokenLatency *int64                `json:"firstTokenLatencyMs,omitempty"`
+	TotalLatencyMs    int64                 `json:"totalLatencyMs"`
+	Traces            []TraceEvent          `json:"traces,omitempty"`
+	Error             string                `json:"error,omitempty"`
 }
 
 // Ok reports whether the run reached the normal terminal state.

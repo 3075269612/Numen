@@ -166,10 +166,10 @@ func (d *Driver) runStream(ctx context.Context, baseURL, sessionID, userID strin
 			callIndex[p.ID] = len(out.ToolCalls) - 1
 		case "tool_result":
 			var p struct {
-				CallID  string `json:"callId"`
+				CallID   string `json:"callId"`
 				ToolName string `json:"toolName"`
-				Status  string `json:"status"`
-				Error   string `json:"error"`
+				Status   string `json:"status"`
+				Error    string `json:"error"`
 			}
 			_ = json.Unmarshal(ev.Data, &p)
 			if idx, ok := callIndex[p.CallID]; ok {

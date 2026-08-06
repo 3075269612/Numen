@@ -11,8 +11,8 @@ import (
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
 	filetool "numen/internal/adapter/tool/file"
-	"numen/internal/core/run"
 	"numen/internal/core/permission"
+	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )

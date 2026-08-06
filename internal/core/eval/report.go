@@ -21,31 +21,31 @@ type ExecutionInfo struct {
 
 // CaseReport is the per-case row in an evaluation report.
 type CaseReport struct {
-	CaseID                string    `json:"caseId"`
-	RunID                 string    `json:"runId,omitempty"`
-	SessionID             string    `json:"sessionId,omitempty"`
-	OK                    bool      `json:"ok"`
-	CalledTools           []string  `json:"calledTools,omitempty"`
-	ToolSelectionPass     *bool     `json:"toolSelectionPass,omitempty"`
-	ParamPass             *bool     `json:"paramPass,omitempty"`
-	NoToolPass            *bool     `json:"noToolPass,omitempty"`
-	AssertPass            *bool     `json:"assertPass,omitempty"`
-	ToolLoopPass          *bool     `json:"toolLoopPass,omitempty"`
-	ReviewTriggerPass     *bool     `json:"reviewTriggerPass,omitempty"`
-	FirstTokenLatencyMs   *int64    `json:"firstTokenLatencyMs,omitempty"`
-	TotalLatencyMs        *int64    `json:"totalLatencyMs,omitempty"`
-	Tokens                int       `json:"tokens"`
-	Layers                []string  `json:"layers,omitempty"`
-	Judge                 *JudgeScore `json:"judge,omitempty"`
-	Error                 string    `json:"error,omitempty"`
+	CaseID              string      `json:"caseId"`
+	RunID               string      `json:"runId,omitempty"`
+	SessionID           string      `json:"sessionId,omitempty"`
+	OK                  bool        `json:"ok"`
+	CalledTools         []string    `json:"calledTools,omitempty"`
+	ToolSelectionPass   *bool       `json:"toolSelectionPass,omitempty"`
+	ParamPass           *bool       `json:"paramPass,omitempty"`
+	NoToolPass          *bool       `json:"noToolPass,omitempty"`
+	AssertPass          *bool       `json:"assertPass,omitempty"`
+	ToolLoopPass        *bool       `json:"toolLoopPass,omitempty"`
+	ReviewTriggerPass   *bool       `json:"reviewTriggerPass,omitempty"`
+	FirstTokenLatencyMs *int64      `json:"firstTokenLatencyMs,omitempty"`
+	TotalLatencyMs      *int64      `json:"totalLatencyMs,omitempty"`
+	Tokens              int         `json:"tokens"`
+	Layers              []string    `json:"layers,omitempty"`
+	Judge               *JudgeScore `json:"judge,omitempty"`
+	Error               string      `json:"error,omitempty"`
 }
 
 // LayerStatus summarizes one ETCLOVG layer in the seven-layer matrix.
 type LayerStatus struct {
-	Layer         string   `json:"layer"`
-	CoveredCases  int      `json:"coveredCases"`
-	UncoveredCases int     `json:"uncoveredCases"`
-	PassRate      *float64 `json:"passRate,omitempty"`
+	Layer          string   `json:"layer"`
+	CoveredCases   int      `json:"coveredCases"`
+	UncoveredCases int      `json:"uncoveredCases"`
+	PassRate       *float64 `json:"passRate,omitempty"`
 }
 
 // LayerCompletenessMatrix is the report section that makes seven-layer

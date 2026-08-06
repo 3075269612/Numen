@@ -18,7 +18,7 @@ type SkillWritePolicy interface {
 
 // DefaultSkillWritePolicy allows only trusted channels and rejects sensitive fields.
 type DefaultSkillWritePolicy struct {
-	TrustedSources []string
+	TrustedSources  []string
 	SensitiveFields []string
 }
 

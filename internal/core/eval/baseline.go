@@ -7,9 +7,9 @@ import (
 
 // BaselineTolerance controls regression classification.
 type BaselineTolerance struct {
-	Rates            float64 `json:"rates"`
-	LatencyRelative  float64 `json:"latencyRelative"`
-	TokenRelative    float64 `json:"tokenRelative"`
+	Rates           float64 `json:"rates"`
+	LatencyRelative float64 `json:"latencyRelative"`
+	TokenRelative   float64 `json:"tokenRelative"`
 }
 
 // DefaultBaselineTolerance returns the project default tolerances.
@@ -36,11 +36,11 @@ type CaseDiff struct {
 
 // BaselineDiff is the comparison result embedded in or produced from reports.
 type BaselineDiff struct {
-	Tolerance   BaselineTolerance `json:"tolerance"`
-	Metrics     []MetricDiff      `json:"metrics"`
-	Cases       []CaseDiff        `json:"cases"`
-	AddedCases  []string          `json:"addedCases"`
-	MissingCases []string         `json:"missingCases"`
+	Tolerance    BaselineTolerance `json:"tolerance"`
+	Metrics      []MetricDiff      `json:"metrics"`
+	Cases        []CaseDiff        `json:"cases"`
+	AddedCases   []string          `json:"addedCases"`
+	MissingCases []string          `json:"missingCases"`
 }
 
 // Diff compares two reports and classifies every comparable metric.

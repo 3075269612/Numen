@@ -9,7 +9,7 @@ import (
 
 // Judge is a deterministic LLM-as-Judge double.
 type Judge struct {
-	ScoreValue eval.JudgeScore
+	ScoreValue  eval.JudgeScore
 	EnabledFlag bool
 	Err         error
 	CallCount   int

@@ -18,32 +18,32 @@ import (
 // Dispatcher runs each tool call as an independent failable unit through
 // the unified registry, permission, validation, and recording pipeline.
 type Dispatcher struct {
-	Registry      *tool.Registry
-	Approvals     approval.Store
-	Traces        run.TraceStore
-	Executions    tool.ToolExecutionStore
-	Artifacts     artifact.Store
-	Permissions   permission.Policy
-	Enablement    *tool.Enablement
-	ContentBudget int
-	PollInterval  time.Duration
+	Registry        *tool.Registry
+	Approvals       approval.Store
+	Traces          run.TraceStore
+	Executions      tool.ToolExecutionStore
+	Artifacts       artifact.Store
+	Permissions     permission.Policy
+	Enablement      *tool.Enablement
+	ContentBudget   int
+	PollInterval    time.Duration
 	ApprovalTimeout time.Duration
 	Approvers       []string
 	Audit           *governance.AuditGate
-	Now           func() time.Time
+	Now             func() time.Time
 }
 
 func New(reg *tool.Registry, approvals approval.Store, traces run.TraceStore) *Dispatcher {
 	return &Dispatcher{
-		Registry:      reg,
-		Approvals:     approvals,
-		Traces:        traces,
-		Permissions:   permission.NewDefault(),
-		ContentBudget: tool.DefaultContentBudget,
-		PollInterval:  25 * time.Millisecond,
+		Registry:        reg,
+		Approvals:       approvals,
+		Traces:          traces,
+		Permissions:     permission.NewDefault(),
+		ContentBudget:   tool.DefaultContentBudget,
+		PollInterval:    25 * time.Millisecond,
 		ApprovalTimeout: 5 * time.Minute,
 		Approvers:       []string{"admin"},
-		Now:           time.Now,
+		Now:             time.Now,
 	}
 }
 

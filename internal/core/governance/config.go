@@ -40,18 +40,18 @@ func (d Duration) Std() time.Duration { return time.Duration(d) }
 
 // GovernanceConfig is the validated runtime governance policy.
 type GovernanceConfig struct {
-	MaxRisk             tool.RiskLevel                   `json:"maxRisk"`
-	ApprovalEnabled     bool                             `json:"approvalEnabled"`
-	ApprovalTimeout     Duration                         `json:"approvalTimeout"`
-	Approvers           []string                         `json:"approvers"`
-	PerUserRisk         map[string]tool.RiskLevel        `json:"perUserRisk,omitempty"`
-	PerSessionRisk      map[string]tool.RiskLevel        `json:"perSessionRisk,omitempty"`
-	PerRunRisk          map[string]tool.RiskLevel        `json:"perRunRisk,omitempty"`
-	MemoryBans          map[string][]memory.MemoryCategory `json:"memoryBans,omitempty"`
-	SkillTrustedSources []string                         `json:"skillTrustedSources"`
-	SkillSensitiveFields []string                        `json:"skillSensitiveFields,omitempty"`
-	AutomationWhitelist []Capability                     `json:"automationWhitelist"`
-	Sandbox             sandbox.Policy                   `json:"sandbox"`
+	MaxRisk              tool.RiskLevel                     `json:"maxRisk"`
+	ApprovalEnabled      bool                               `json:"approvalEnabled"`
+	ApprovalTimeout      Duration                           `json:"approvalTimeout"`
+	Approvers            []string                           `json:"approvers"`
+	PerUserRisk          map[string]tool.RiskLevel          `json:"perUserRisk,omitempty"`
+	PerSessionRisk       map[string]tool.RiskLevel          `json:"perSessionRisk,omitempty"`
+	PerRunRisk           map[string]tool.RiskLevel          `json:"perRunRisk,omitempty"`
+	MemoryBans           map[string][]memory.MemoryCategory `json:"memoryBans,omitempty"`
+	SkillTrustedSources  []string                           `json:"skillTrustedSources"`
+	SkillSensitiveFields []string                           `json:"skillSensitiveFields,omitempty"`
+	AutomationWhitelist  []Capability                       `json:"automationWhitelist"`
+	Sandbox              sandbox.Policy                     `json:"sandbox"`
 }
 
 // DefaultConfig returns governance-by-default values for a workspace.

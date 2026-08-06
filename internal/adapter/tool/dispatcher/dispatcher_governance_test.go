@@ -14,7 +14,7 @@ import (
 
 type highRiskTool struct{}
 
-func (highRiskTool) Name() string { return "high_risk" }
+func (highRiskTool) Name() string         { return "high_risk" }
 func (highRiskTool) Risk() tool.RiskLevel { return tool.RiskHigh }
 func (highRiskTool) Definition() tool.Definition {
 	return tool.Definition{

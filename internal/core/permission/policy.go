@@ -29,11 +29,11 @@ type ContextPolicy interface {
 // DefaultRiskPolicy allows up to MaxRisk; HIGH/CRITICAL are denied by default
 // and may only execute after an explicitly enabled approval gate approves them.
 type DefaultRiskPolicy struct {
-	MaxRisk        tool.RiskLevel
+	MaxRisk         tool.RiskLevel
 	ApprovalEnabled bool
-	PerUserRisk    map[string]tool.RiskLevel
-	PerSessionRisk map[string]tool.RiskLevel
-	PerRunRisk     map[string]tool.RiskLevel
+	PerUserRisk     map[string]tool.RiskLevel
+	PerSessionRisk  map[string]tool.RiskLevel
+	PerRunRisk      map[string]tool.RiskLevel
 }
 
 func NewDefault() Policy {
@@ -101,11 +101,11 @@ func (p *DefaultRiskPolicy) AllowedIn(def tool.Definition, userID, sessionID, ru
 			}
 		}
 		return Decision{
-			Allowed:          false,
-			Denied:           true,
-			PolicyName:       policyName,
-			RiskLevel:        def.RiskLevel,
-			Reason:           fmt.Sprintf("risk %s exceeds max %s", def.RiskLevel, max),
+			Allowed:    false,
+			Denied:     true,
+			PolicyName: policyName,
+			RiskLevel:  def.RiskLevel,
+			Reason:     fmt.Sprintf("risk %s exceeds max %s", def.RiskLevel, max),
 		}
 	default:
 		return Decision{

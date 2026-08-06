@@ -12,14 +12,14 @@ import (
 
 // Applier persists review memory writes and draft skills.
 type Applier struct {
-	Memories       memory.MemoryStore
-	Skills         skill.SkillStore
-	MemoryPolicy   memory.MemoryWritePolicy
-	SkillPolicy    skill.SkillWritePolicy
+	Memories        memory.MemoryStore
+	Skills          skill.SkillStore
+	MemoryPolicy    memory.MemoryWritePolicy
+	SkillPolicy     skill.SkillWritePolicy
 	SourceValidator *skill.SourceTraceValidator
-	Whitelist      *governance.Whitelist
-	Traces         run.TraceStore
-	Source         string
+	Whitelist       *governance.Whitelist
+	Traces          run.TraceStore
+	Source          string
 }
 
 // New creates an applier.

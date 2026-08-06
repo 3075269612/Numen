@@ -32,12 +32,12 @@ type TokenSummary struct {
 // JudgeSummary reports the LLM-as-Judge quality score. Status is either
 // "available" or "not_applicable".
 type JudgeSummary struct {
-	Status            string `json:"status"`
-	Relevance         *int   `json:"relevance,omitempty"`
+	Status             string `json:"status"`
+	Relevance          *int   `json:"relevance,omitempty"`
 	PersonaConsistency *int   `json:"personaConsistency,omitempty"`
-	ToolUsage         *int   `json:"toolUsage,omitempty"`
-	Overall           *int   `json:"overall,omitempty"`
-	Samples           int    `json:"samples"`
+	ToolUsage          *int   `json:"toolUsage,omitempty"`
+	Overall            *int   `json:"overall,omitempty"`
+	Samples            int    `json:"samples"`
 }
 
 // McpSummary reports real MCP execution. This phase always reports
@@ -50,19 +50,19 @@ type McpSummary struct {
 
 // MetricSet is the aggregate evaluation report summary.
 type MetricSet struct {
-	E2ESuccessRate             RateMetric     `json:"e2e_success_rate"`
-	ToolSelectionAccuracy      RateMetric     `json:"tool_selection_accuracy"`
-	ParameterAccuracy          RateMetric     `json:"parameter_accuracy"`
-	NoToolAccuracy             RateMetric     `json:"no_tool_accuracy"`
-	ToolLoopSuccessRate        RateMetric     `json:"tool_loop_success_rate"`
-	ToolExecutionSuccessRate   RateMetric     `json:"tool_execution_success_rate"`
-	FactAssertionPassRate      RateMetric     `json:"fact_assertion_pass_rate"`
-	FirstTokenLatency          LatencySummary `json:"first_token_latency_ms"`
-	TotalLatency               LatencySummary `json:"total_latency_ms"`
-	TokenUsage                 TokenSummary   `json:"token_usage"`
-	LLMJudgeQuality            JudgeSummary   `json:"llm_judge_quality"`
-	ReviewTriggerAccuracy      RateMetric     `json:"review_trigger_accuracy"`
-	MCPExecutionSuccessRate    McpSummary     `json:"mcp_execution_success_rate"`
+	E2ESuccessRate           RateMetric     `json:"e2e_success_rate"`
+	ToolSelectionAccuracy    RateMetric     `json:"tool_selection_accuracy"`
+	ParameterAccuracy        RateMetric     `json:"parameter_accuracy"`
+	NoToolAccuracy           RateMetric     `json:"no_tool_accuracy"`
+	ToolLoopSuccessRate      RateMetric     `json:"tool_loop_success_rate"`
+	ToolExecutionSuccessRate RateMetric     `json:"tool_execution_success_rate"`
+	FactAssertionPassRate    RateMetric     `json:"fact_assertion_pass_rate"`
+	FirstTokenLatency        LatencySummary `json:"first_token_latency_ms"`
+	TotalLatency             LatencySummary `json:"total_latency_ms"`
+	TokenUsage               TokenSummary   `json:"token_usage"`
+	LLMJudgeQuality          JudgeSummary   `json:"llm_judge_quality"`
+	ReviewTriggerAccuracy    RateMetric     `json:"review_trigger_accuracy"`
+	MCPExecutionSuccessRate  McpSummary     `json:"mcp_execution_success_rate"`
 }
 
 // CaseScore is the per-case pass/fail result for every applicable metric.
