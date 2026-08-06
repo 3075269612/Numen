@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	corectx "numen/internal/core/context"
@@ -54,18 +55,19 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 	if roleID == "" {
 		roleID = "default"
 	}
+	sourceTraceID := s.reviewSourceTraceID(r)
 	confidence := policy.InferredConfidence
 	if decision.Kind == skill.ReviewTriggerExplicit {
 		confidence = policy.ExplicitConfidence
 	}
-	memoryWrites, skillWrites := s.reviewPlans(r, roleID, confidence)
+	memoryWrites, skillWrites := s.reviewPlans(r, roleID, confidence, messages, sourceTraceID)
 	review := skill.ExperienceReview{
 		ReviewID:      fmt.Sprintf("review-%s", r.RunID),
 		RunID:         string(r.RunID),
 		SessionID:     string(r.SessionID),
 		UserID:        string(r.UserID),
 		RoleID:        roleID,
-		SourceTraceID: r.TraceID,
+		SourceTraceID: sourceTraceID,
 		Status:        skill.ReviewPending,
 		TriggerKind:   decision.Kind,
 		TriggerReason: decision.Reason,
@@ -94,11 +96,14 @@ type reviewPayload struct {
 	} `json:"skill_writes"`
 }
 
-func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int) ([]memory.MemoryWriteRequest, []skill.SkillWritePlan) {
+func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int, messages []corectx.Message, sourceTraceID string) ([]memory.MemoryWriteRequest, []skill.SkillWritePlan) {
 	var memoryWrites []memory.MemoryWriteRequest
 	var skillWrites []skill.SkillWritePlan
 	if s.Client != nil {
 		prompt := "请复盘本次运行，输出 JSON：{\"memory_writes\":[{\"category\":\"EVENT\",\"content\":\"...\"}],\"skill_writes\":[{\"skill_id\":\"...\",\"name\":\"...\",\"description\":\"...\",\"body\":\"...\"}]}\n运行摘要：" + fmt.Sprintf("run %s status %s", r.RunID, r.Status)
+		if reviewContext := formatReviewMessages(messages); reviewContext != "" {
+			prompt += "\n会话消息：\n" + reviewContext
+		}
 		resp, err := s.Client.Chat(context.Background(), corectx.ChatRequest{
 			Messages:  []corectx.Message{{ID: "review", Role: corectx.RoleUser, Content: prompt}},
 			MaxTokens: 2048,
@@ -111,7 +116,7 @@ func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int) ([]mem
 						memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
 							UserID: string(r.UserID), RoleID: roleID, Category: cat, Scope: memory.ScopeRole,
 							Content: w.Content, SourceSessionID: string(r.SessionID),
-							SourceTraceID: r.TraceID, Confidence: confidence,
+							SourceTraceID: sourceTraceID, Confidence: confidence,
 						})
 					}
 				}
@@ -121,7 +126,7 @@ func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int) ([]mem
 					}
 					skillWrites = append(skillWrites, skill.SkillWritePlan{
 						SkillID: w.SkillID, Name: w.Name, Description: w.Description,
-						Body: w.Body, SourceTraceID: r.TraceID,
+						Body: w.Body, SourceTraceID: sourceTraceID,
 					})
 				}
 			}
@@ -131,10 +136,42 @@ func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int) ([]mem
 		memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
 			UserID: string(r.UserID), RoleID: roleID, Category: memory.CategorySummary,
 			Scope: memory.ScopeRole, Content: fmt.Sprintf("run %s finished with status %s", r.RunID, r.Status),
-			SourceSessionID: string(r.SessionID), SourceTraceID: r.TraceID, Confidence: confidence,
+			SourceSessionID: string(r.SessionID), SourceTraceID: sourceTraceID, Confidence: confidence,
 		})
 	}
 	return memoryWrites, skillWrites
+}
+
+func (s *Scheduler) reviewSourceTraceID(r run.Run) string {
+	if s.Traces != nil {
+		if traces, err := s.Traces.ListByRun(string(r.RunID)); err == nil {
+			for _, tr := range traces {
+				if tr.EventType == run.EventRunStarted || tr.Action == "run_started" {
+					return tr.TraceID
+				}
+			}
+		}
+	}
+	return r.TraceID
+}
+
+func formatReviewMessages(messages []corectx.Message) string {
+	var b strings.Builder
+	count := 0
+	for _, m := range messages {
+		if m.Role != corectx.RoleUser && m.Role != corectx.RoleAssistant {
+			continue
+		}
+		b.WriteString(string(m.Role))
+		b.WriteString(": ")
+		b.WriteString(strings.TrimSpace(m.Content))
+		b.WriteString("\n")
+		count++
+		if count >= 20 {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (s *Scheduler) traceSkip(r run.Run, reason string) {

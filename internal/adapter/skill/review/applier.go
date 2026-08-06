@@ -90,7 +90,7 @@ func (a *Applier) Apply(review skill.ExperienceReview) (skill.ApplyResult, error
 			Description:   w.Description,
 			Body:          w.Body,
 			Status:        skill.SkillDraft,
-			SourceTraceID: w.SourceTraceID,
+			SourceTraceID: "",
 		}
 		if a.SkillPolicy != nil {
 			if err := a.SkillPolicy.ValidatePrivacy(doc); err != nil {
@@ -98,6 +98,8 @@ func (a *Applier) Apply(review skill.ExperienceReview) (skill.ApplyResult, error
 				continue
 			}
 		}
+		appliedTraceID := run.NewTraceID()
+		doc.SourceTraceID = appliedTraceID
 		if err := a.traceApply(review, "skill_draft_started", map[string]any{"skillId": w.SkillID}); err != nil {
 			a.traceDenied(review, "skill.draft", "audit write failed before skill write")
 			continue
@@ -105,7 +107,7 @@ func (a *Applier) Apply(review skill.ExperienceReview) (skill.ApplyResult, error
 		if a.Skills != nil {
 			if err := a.Skills.CreateDraft(doc); err == nil {
 				result.SkillsWritten++
-				_ = a.traceApply(review, "skill_draft_applied", map[string]any{"skillId": w.SkillID})
+				_ = a.traceApplyID(review, "skill_draft_applied", map[string]any{"skillId": w.SkillID}, appliedTraceID)
 			} else {
 				_ = a.traceApply(review, "skill_draft_failed", map[string]any{"skillId": w.SkillID, "error": err.Error()})
 			}
@@ -115,11 +117,15 @@ func (a *Applier) Apply(review skill.ExperienceReview) (skill.ApplyResult, error
 }
 
 func (a *Applier) traceApply(review skill.ExperienceReview, action string, detail map[string]any) error {
+	return a.traceApplyID(review, action, detail, run.NewTraceID())
+}
+
+func (a *Applier) traceApplyID(review skill.ExperienceReview, action string, detail map[string]any, traceID string) error {
 	if a.Traces == nil {
 		return nil
 	}
 	return a.Traces.Append(run.Trace{
-		TraceID:   run.NewTraceID(),
+		TraceID:   traceID,
 		RunID:     review.RunID,
 		SessionID: review.SessionID,
 		UserID:    review.UserID,

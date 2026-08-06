@@ -26,11 +26,11 @@ const (
 
 // SkillWritePlan is one draft skill produced by a review.
 type SkillWritePlan struct {
-	SkillID       string
-	Name          string
-	Description   string
-	Body          string
-	SourceTraceID string
+	SkillID       string `json:"skillId"`
+	Name          string `json:"name,omitempty"`
+	Description   string `json:"description,omitempty"`
+	Body          string `json:"body"`
+	SourceTraceID string `json:"sourceTraceId,omitempty"`
 }
 
 // ExperienceReview is one background review result.
