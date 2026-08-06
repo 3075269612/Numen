@@ -38,6 +38,19 @@ const (
 	EventPersonaResolved           EventType = "PERSONA_RESOLVED"
 )
 
+// Memory trace action names for semantic recall, dedupe, and fallback.
+const (
+	MemorySemanticSearch   = "memory_semantic_search"
+	MemoryRerank           = "memory_rerank"
+	MemoryFusion           = "memory_fusion"
+	MemorySemanticFallback = "memory_semantic_fallback"
+	MemoryDedupe           = "memory_dedupe"
+	MemoryDedupeFallback   = "memory_dedupe_fallback"
+	MemoryWriteCreated     = "memory_write_created"
+	MemoryWriteUpdated     = "memory_write_updated"
+	MemoryWriteDuplicate   = "memory_write_duplicate"
+)
+
 // Trace is the observable record for runs, tools, permissions, and approvals.
 type Trace struct {
 	TraceID   string         `json:"traceId"`

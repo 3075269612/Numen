@@ -93,14 +93,13 @@ func TestSchedulerFailureOnlyWritesTrace(t *testing.T) {
 					found = true
 				}
 			}
-			if !found {
-				t.Fatalf("review failure trace missing: %+v", all)
+			if found {
+				return
 			}
-			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("review did not reach failed state")
+	t.Fatal("review did not reach failed state with finish trace")
 }
 
 func TestSchedulerOnTraceReceivesReviewEvents(t *testing.T) {

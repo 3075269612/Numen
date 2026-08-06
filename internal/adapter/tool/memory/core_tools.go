@@ -66,19 +66,24 @@ func (h *CoreMemoryWriteToolHandler) Run(ctx context.Context, input map[string]a
 			Kind: "memory", Action: "memory_write", Timestamp: timeNow(),
 		})
 	}
-	_, err := h.Store.Write(memory.MemoryWriteRequest{
+	res, err := h.Store.Write(memory.MemoryWriteRequest{
 		UserID: rc.UserID, RoleID: role, Category: cat, Scope: memory.ScopeRole,
 		Content: content, SourceSessionID: rc.SessionID, SourceTraceID: traceID, Confidence: 80,
 	})
 	if err != nil {
 		return tool.Error(tool.KindToolError, "MEMORY_WRITE_FAILED", err.Error())
 	}
-	return tool.Success(map[string]any{"saved": true, "scope": "role", "role": role, "category": string(cat)})
+	return tool.Success(map[string]any{
+		"saved": true, "scope": "role", "role": role, "category": string(cat),
+		"outcome": res.Outcome, "memoryId": res.MemoryID, "duplicateOf": res.DuplicateOf,
+		"similarity": res.Similarity, "confidence": res.Confidence,
+	})
 }
 
 // CoreMemoryRecallToolHandler retrieves memory for the current context.
 type CoreMemoryRecallToolHandler struct {
 	Store  memory.MemoryStore
+	Search memory.HybridSearch
 	Traces run.TraceStore
 	RoleID string
 	Legacy *Store
@@ -129,11 +134,18 @@ func (h *CoreMemoryRecallToolHandler) Run(ctx context.Context, input map[string]
 		}
 	}
 	query, _ := input["query"].(string)
-	res, err := h.Store.Search(memory.MemorySearchQuery{UserID: rc.UserID, RoleID: role, Category: category, Query: query})
+	q := memory.MemorySearchQuery{UserID: rc.UserID, RoleID: role, Category: category, Query: query}
+	var res memory.MemorySearchResult
+	var err error
+	if h.Search != nil {
+		res, err = h.Search.Search(ctx, q)
+	} else {
+		res, err = h.Store.Search(q)
+	}
 	if err != nil {
 		return tool.Error(tool.KindToolError, "MEMORY_RECALL_FAILED", err.Error())
 	}
-	data := map[string]any{"memories": res.Entries, "total": res.Total}
+	data := map[string]any{"memories": res.Entries, "hits": res.Hits, "total": res.Total, "queryTraceId": res.QueryTraceID}
 	if h.Legacy != nil {
 		notes, todos, legacy, err := h.Legacy.Recall(rc.UserID, rc.SessionID)
 		if err == nil {

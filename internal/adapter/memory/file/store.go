@@ -15,12 +15,15 @@ import (
 	"time"
 
 	"numen/internal/core/memory"
+	"numen/internal/core/run"
 )
 
 // Store implements a Markdown-file memory source of truth.
 type Store struct {
-	root string
-	mu   sync.RWMutex
+	root   string
+	mu     sync.RWMutex
+	Traces run.TraceStore
+	Now    func() time.Time
 }
 
 // New creates the memory storage root.
@@ -29,6 +32,23 @@ func New(root string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{root: root}, nil
+}
+
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Store) trace(action string, detail map[string]any) {
+	if s.Traces == nil {
+		return
+	}
+	_ = s.Traces.Append(run.Trace{
+		TraceID: run.NewTraceID(), Kind: "memory", Action: action,
+		Detail: detail, Timestamp: s.now(),
+	})
 }
 
 func (s *Store) Write(req memory.MemoryWriteRequest) (memory.MemoryWriteResult, error) {
@@ -45,12 +65,34 @@ func (s *Store) Write(req memory.MemoryWriteRequest) (memory.MemoryWriteResult, 
 	if err != nil {
 		return memory.MemoryWriteResult{}, err
 	}
-	for _, e := range entries {
-		if !e.Archived && strings.TrimSpace(e.Content) == strings.TrimSpace(req.Content) {
-			return memory.MemoryWriteResult{MemoryID: e.MemoryID, FilePath: e.FilePath, Success: true, DuplicateOf: e.MemoryID}, nil
+	now := s.now()
+	for i, e := range entries {
+		if e.Archived || !sameText(e.Content, req.Content) {
+			continue
 		}
+		updated := e
+		updated.Sources = appendSource(updated.Sources, req, now)
+		updated.Confidence = bumpConfidence(e.Confidence)
+		updated.UpdatedAt = now
+		entries[i] = updated
+		if err := s.writeEntries(path, entries); err != nil {
+			return memory.MemoryWriteResult{}, err
+		}
+		s.trace(run.MemoryWriteDuplicate, map[string]any{
+			"memoryId": e.MemoryID, "userId": req.UserID, "roleId": req.RoleID,
+			"category": string(req.Category), "confidence": updated.Confidence,
+		})
+		return memory.MemoryWriteResult{
+			MemoryID: e.MemoryID, FilePath: relPath(s.root, path), Success: true,
+			DuplicateOf: e.MemoryID, Outcome: memory.OutcomeDuplicate,
+			Similarity: 1, Confidence: updated.Confidence,
+		}, nil
 	}
-	id := fmt.Sprintf("mem-%d-%d", time.Now().UnixNano(), len(entries))
+	id := fmt.Sprintf("mem-%d-%d", now.UnixNano(), len(entries))
+	source := memory.MemorySource{
+		SessionID: req.SourceSessionID, MessageID: req.SourceMessageID,
+		TraceID: req.SourceTraceID, RecordedAt: now,
+	}
 	entry := memory.MemoryEntry{
 		MemoryID:        id,
 		UserID:          req.UserID,
@@ -61,14 +103,67 @@ func (s *Store) Write(req memory.MemoryWriteRequest) (memory.MemoryWriteResult, 
 		SourceSessionID: req.SourceSessionID,
 		SourceMessageID: req.SourceMessageID,
 		SourceTraceID:   req.SourceTraceID,
+		Sources:         []memory.MemorySource{source},
 		Confidence:      req.Confidence,
 		FilePath:        path,
-		CreatedAt:       time.Now(),
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if err := s.appendEntry(path, entry); err != nil {
 		return memory.MemoryWriteResult{}, err
 	}
-	return memory.MemoryWriteResult{MemoryID: id, FilePath: relPath(s.root, path), Success: true}, nil
+	s.trace(run.MemoryWriteCreated, map[string]any{
+		"memoryId": id, "userId": req.UserID, "roleId": req.RoleID,
+		"category": string(req.Category), "confidence": entry.Confidence,
+	})
+	return memory.MemoryWriteResult{
+		MemoryID: id, FilePath: relPath(s.root, path), Success: true,
+		Outcome: memory.OutcomeCreated, Confidence: entry.Confidence,
+	}, nil
+}
+
+func (s *Store) Update(req memory.MemoryUpdateRequest) (memory.MemoryEntry, error) {
+	if req.UserID == "" || req.MemoryID == "" {
+		return memory.MemoryEntry{}, fmt.Errorf("userId and memoryId required")
+	}
+	if req.Source.TraceID == "" {
+		return memory.MemoryEntry{}, fmt.Errorf("source trace required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, path, err := s.find(req.UserID, req.MemoryID)
+	if err != nil {
+		return memory.MemoryEntry{}, err
+	}
+	now := s.now()
+	if req.Content != "" {
+		entry.Content = strings.TrimSpace(req.Content)
+	}
+	if req.Confidence > 0 {
+		entry.Confidence = req.Confidence
+	} else if entry.Confidence == 0 {
+		entry.Confidence = 80
+	}
+	entry.Sources = append(entry.Sources, req.Source)
+	entry.UpdatedAt = now
+	entries, err := s.readEntries(path)
+	if err != nil {
+		return memory.MemoryEntry{}, err
+	}
+	for i := range entries {
+		if entries[i].MemoryID == req.MemoryID {
+			entries[i] = entry
+			break
+		}
+	}
+	if err := s.writeEntries(path, entries); err != nil {
+		return memory.MemoryEntry{}, err
+	}
+	s.trace(run.MemoryWriteUpdated, map[string]any{
+		"memoryId": entry.MemoryID, "userId": req.UserID, "roleId": entry.RoleID,
+		"category": string(entry.Category), "confidence": entry.Confidence,
+	})
+	return entry, nil
 }
 
 func (s *Store) Archive(userID, memoryID string) (memory.MemoryEntry, error) {
@@ -187,6 +282,14 @@ func (s *Store) readEntries(path string) ([]memory.MemoryEntry, error) {
 	flush := func() {
 		if current != nil {
 			current.Content = strings.TrimSpace(strings.Join(content, "\n"))
+			if len(current.Sources) == 0 && current.SourceTraceID != "" {
+				current.Sources = []memory.MemorySource{{
+					SessionID:  current.SourceSessionID,
+					MessageID:  current.SourceMessageID,
+					TraceID:    current.SourceTraceID,
+					RecordedAt: current.CreatedAt,
+				}}
+			}
 			out = append(out, *current)
 		}
 		current = nil
@@ -202,11 +305,20 @@ func (s *Store) readEntries(path string) ([]memory.MemoryEntry, error) {
 			}
 			continue
 		}
-		if current != nil && strings.Contains(line, "archived") && strings.HasPrefix(strings.TrimSpace(line), "<!--") {
-			current.Archived = true
-			continue
-		}
 		if current != nil {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "<!-- sources:") && strings.HasSuffix(trimmed, "-->") {
+				var sources []memory.MemorySource
+				inner := strings.TrimSuffix(strings.TrimPrefix(trimmed, "<!-- sources:"), "-->")
+				if err := json.Unmarshal([]byte(strings.TrimSpace(inner)), &sources); err == nil {
+					current.Sources = sources
+				}
+				continue
+			}
+			if strings.Contains(trimmed, "archived") && strings.HasPrefix(trimmed, "<!--") {
+				current.Archived = true
+				continue
+			}
 			content = append(content, line)
 		}
 	}
@@ -218,15 +330,48 @@ func (s *Store) appendEntry(path string, entry memory.MemoryEntry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	meta := fmt.Sprintf("<!-- memory-id: %s; user: %s; role: %s; category: %s; source-session: %s; source-message: %s; source-trace: %s; created: %s; confidence: %d -->",
-		entry.MemoryID, entry.UserID, entry.RoleID, entry.Category, entry.SourceSessionID, entry.SourceMessageID, entry.SourceTraceID, entry.CreatedAt.UTC().Format(time.RFC3339), entry.Confidence)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = fmt.Fprintf(f, "%s\n%s\n\n", meta, entry.Content)
+	_, err = fmt.Fprintf(f, "%s\n%s\n%s\n\n", entryMeta(entry), sourcesLine(entry), entry.Content)
 	return err
+}
+
+func (s *Store) writeEntries(path string, entries []memory.MemoryEntry) error {
+	var buf bytes.Buffer
+	for _, e := range entries {
+		buf.WriteString(entryMeta(e))
+		buf.WriteByte('\n')
+		if line := sourcesLine(e); line != "" {
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+		if e.Archived {
+			buf.WriteString("<!-- archived -->\n")
+		}
+		buf.WriteString(e.Content)
+		buf.WriteString("\n\n")
+	}
+	return writeBytes(path, buf.Bytes())
+}
+
+func entryMeta(entry memory.MemoryEntry) string {
+	return fmt.Sprintf("<!-- memory-id: %s; user: %s; role: %s; category: %s; source-session: %s; source-message: %s; source-trace: %s; created: %s; confidence: %d -->",
+		entry.MemoryID, entry.UserID, entry.RoleID, entry.Category, entry.SourceSessionID, entry.SourceMessageID, entry.SourceTraceID,
+		entry.CreatedAt.UTC().Format(time.RFC3339), entry.Confidence)
+}
+
+func sourcesLine(entry memory.MemoryEntry) string {
+	if len(entry.Sources) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(entry.Sources)
+	if err != nil {
+		return ""
+	}
+	return "<!-- sources: " + string(data) + " -->"
 }
 
 func parseMeta(line string) memory.MemoryEntry {
@@ -250,6 +395,7 @@ func parseMeta(line string) memory.MemoryEntry {
 		SourceTraceID:   fields["source-trace"],
 		Confidence:      confidence,
 		CreatedAt:       created,
+		UpdatedAt:       created,
 	}
 }
 
@@ -296,13 +442,17 @@ func readLines(path string) ([]string, error) {
 }
 
 func writeLines(path string, lines []string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	var buf bytes.Buffer
 	for _, line := range lines {
 		buf.WriteString(line)
 		buf.WriteByte('\n')
+	}
+	return writeBytes(path, buf.Bytes())
+}
+
+func writeBytes(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -310,7 +460,7 @@ func writeLines(path string, lines []string) error {
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -320,4 +470,23 @@ func writeLines(path string, lines []string) error {
 	return os.Rename(tmpName, path)
 }
 
-var _ = json.Marshal
+func sameText(a, b string) bool {
+	return strings.TrimSpace(a) == strings.TrimSpace(b)
+}
+
+func appendSource(sources []memory.MemorySource, req memory.MemoryWriteRequest, now time.Time) []memory.MemorySource {
+	return append(sources, memory.MemorySource{
+		SessionID: req.SourceSessionID, MessageID: req.SourceMessageID,
+		TraceID: req.SourceTraceID, RecordedAt: now,
+	})
+}
+
+func bumpConfidence(current int) int {
+	if current >= 100 {
+		return 100
+	}
+	if current+5 > 100 {
+		return 100
+	}
+	return current + 5
+}

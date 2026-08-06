@@ -39,6 +39,23 @@ const (
 	ScopeRole   MemoryScope = "role"
 )
 
+// MemoryOutcome classifies the result of a memory write.
+type MemoryOutcome string
+
+const (
+	OutcomeCreated   MemoryOutcome = "created"
+	OutcomeUpdated   MemoryOutcome = "updated"
+	OutcomeDuplicate MemoryOutcome = "duplicate"
+)
+
+// MemorySource is one provenance record for a memory fact.
+type MemorySource struct {
+	SessionID  string    `json:"sessionId,omitempty"`
+	MessageID  string    `json:"messageId,omitempty"`
+	TraceID    string    `json:"traceId"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
 // MemoryEntry is one persisted memory fact.
 type MemoryEntry struct {
 	MemoryID        string         `json:"memoryId"`
@@ -50,10 +67,12 @@ type MemoryEntry struct {
 	SourceSessionID string         `json:"sourceSessionId,omitempty"`
 	SourceMessageID string         `json:"sourceMessageId,omitempty"`
 	SourceTraceID   string         `json:"sourceTraceId"`
+	Sources         []MemorySource `json:"sources,omitempty"`
 	Confidence      int            `json:"confidence"`
 	Archived        bool           `json:"archived"`
 	FilePath        string         `json:"filePath,omitempty"`
 	CreatedAt       time.Time      `json:"createdAt"`
+	UpdatedAt       time.Time      `json:"updatedAt,omitempty"`
 }
 
 // MemoryWriteRequest is a validated memory write command.
@@ -92,16 +111,29 @@ func (r MemoryWriteRequest) Validate() error {
 
 // MemoryWriteResult is the outcome of one write.
 type MemoryWriteResult struct {
-	MemoryID    string `json:"memoryId"`
-	FilePath    string `json:"filePath,omitempty"`
-	Success     bool   `json:"success"`
-	DuplicateOf string `json:"duplicateOf,omitempty"`
-	Error       string `json:"error,omitempty"`
+	MemoryID    string        `json:"memoryId"`
+	FilePath    string        `json:"filePath,omitempty"`
+	Success     bool          `json:"success"`
+	DuplicateOf string        `json:"duplicateOf,omitempty"`
+	Outcome     MemoryOutcome `json:"outcome"`
+	Similarity  float64       `json:"similarity,omitempty"`
+	Confidence  int           `json:"confidence"`
+	Error       string        `json:"error,omitempty"`
+}
+
+// MemoryUpdateRequest updates an existing memory fact without changing its id.
+type MemoryUpdateRequest struct {
+	MemoryID   string
+	UserID     string
+	Content    string
+	Source     MemorySource
+	Confidence int
 }
 
 // MemoryStore persists and queries memory entries.
 type MemoryStore interface {
 	Write(MemoryWriteRequest) (MemoryWriteResult, error)
+	Update(MemoryUpdateRequest) (MemoryEntry, error)
 	Archive(userID, memoryID string) (MemoryEntry, error)
 	Read(userID, memoryID string) (MemoryEntry, error)
 	Search(MemorySearchQuery) (MemorySearchResult, error)

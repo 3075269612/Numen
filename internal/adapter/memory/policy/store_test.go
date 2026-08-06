@@ -11,6 +11,9 @@ type memoryStoreStub struct{}
 func (memoryStoreStub) Write(req memory.MemoryWriteRequest) (memory.MemoryWriteResult, error) {
 	return memory.MemoryWriteResult{MemoryID: "mem-1", Success: true}, nil
 }
+func (memoryStoreStub) Update(req memory.MemoryUpdateRequest) (memory.MemoryEntry, error) {
+	return memory.MemoryEntry{}, nil
+}
 func (memoryStoreStub) Archive(userID, memoryID string) (memory.MemoryEntry, error) {
 	return memory.MemoryEntry{}, nil
 }

@@ -49,6 +49,10 @@ func (s *PolicyStore) Write(req memory.MemoryWriteRequest) (memory.MemoryWriteRe
 	return s.Store.Write(req)
 }
 
+func (s *PolicyStore) Update(req memory.MemoryUpdateRequest) (memory.MemoryEntry, error) {
+	return s.Store.Update(req)
+}
+
 func (s *PolicyStore) Archive(userID, memoryID string) (memory.MemoryEntry, error) {
 	return s.Store.Archive(userID, memoryID)
 }

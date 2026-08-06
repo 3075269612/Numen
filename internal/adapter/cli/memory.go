@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"time"
 
 	"numen/internal/core/memory"
@@ -25,7 +26,7 @@ func (a *App) MemoryWrite(userID, roleID, category, content string) {
 			Kind: "memory", Action: "memory_write", Timestamp: time.Now(),
 		})
 	}
-	_, err := a.Memories.Write(memory.MemoryWriteRequest{
+	res, err := a.Memories.Write(memory.MemoryWriteRequest{
 		UserID: userID, RoleID: roleID, Category: cat, Scope: memory.ScopeRole,
 		Content: content, SourceTraceID: traceID, Confidence: 80,
 	})
@@ -33,7 +34,11 @@ func (a *App) MemoryWrite(userID, roleID, category, content string) {
 		Failure("tool_error", "MEMORY_WRITE_FAILED", errText(err))
 		return
 	}
-	Success(map[string]any{"saved": true, "role": roleID, "category": string(cat)})
+	Success(map[string]any{
+		"saved": true, "role": roleID, "category": string(cat),
+		"outcome": res.Outcome, "memoryId": res.MemoryID, "duplicateOf": res.DuplicateOf,
+		"similarity": res.Similarity, "confidence": res.Confidence,
+	})
 }
 
 // MemoryRead reads one memory entry.
@@ -83,9 +88,16 @@ func (a *App) MemorySearch(userID, roleID, query, category string, limit int) {
 			return
 		}
 	}
-	res, err := a.Memories.Search(memory.MemorySearchQuery{
+	q := memory.MemorySearchQuery{
 		UserID: userID, RoleID: roleID, Category: cat, Query: query, Limit: limit,
-	})
+	}
+	var res memory.MemorySearchResult
+	var err error
+	if a.HybridSearch != nil {
+		res, err = a.HybridSearch.Search(context.Background(), q)
+	} else {
+		res, err = a.Memories.Search(q)
+	}
 	if err != nil {
 		a.trace("memory", "memory_search_failed", map[string]any{"userId": userID, "roleId": roleID, "error": errText(err)})
 		Failure("tool_error", "MEMORY_SEARCH_FAILED", errText(err))

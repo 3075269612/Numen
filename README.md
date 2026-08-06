@@ -134,6 +134,32 @@ numen automation apply --source-trace <traceId> --user u1 --session s1 --role as
 竞态验证：`go test -race` 依赖 cgo；在支持 cgo 的 CI 上运行
 `CGO_ENABLED=1 go test -race ./...` 覆盖治理并发路径。
 
+## Semantic Memory
+
+Long-term memory defaults to keyword recall and exact-text dedupe. With `semantic.json` configured, Numen enables semantic recall, fused ranking, optional rerank, and semantic dedupe:
+
+```json
+{
+  "provider": "openai",
+  "baseURL": "https://api.example.com/v1",
+  "embeddingModel": "text-embedding-3-small",
+  "rerankModel": "rerank-model",
+  "apiKeyEnv": "SEMANTIC_API_KEY",
+  "timeout": "30s",
+  "nearThreshold": 0.97,
+  "topK": 10
+}
+```
+
+```text
+numen memory write --user u1 --role default --category PREFERENCE --content "..." --semantic-config semantic.json
+numen memory search --user u1 --role default --query "..." --semantic-config semantic.json
+numen chat --session s1 --user u1 --message "..." --model openai --model-config model.json --semantic-config semantic.json
+numen serve --addr 127.0.0.1:8787 --semantic-config semantic.json
+```
+
+When the semantic service is missing, invalid, timing out, or rejected by auth, Numen degrades automatically: recall falls back to keywords, dedupe falls back to exact matching, and rerank falls back to fused order. The main flow is never blocked and fallback reasons are written to trace. Near-duplicate writes update the existing fact and keep the original memory id; exact duplicates only strengthen confidence and append the source.
+
 ## Evaluation
 
 Evaluation runs golden cases against a live Agent as a black box, using `POST /v1/chat/stream` by default.

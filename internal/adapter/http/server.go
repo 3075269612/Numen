@@ -35,6 +35,7 @@ type App struct {
 	Sessions        corectx.SessionStore
 	Checkpoints     corectx.ContextCheckpointStore
 	Memories        memory.MemoryStore
+	HybridSearch    memory.HybridSearch
 	MemoryWriter    memory.SerializedMemoryWriter
 	Skills          skill.SkillStore
 	Reviews         skill.ReviewStore

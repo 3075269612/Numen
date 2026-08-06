@@ -23,13 +23,20 @@ func (s *Server) handleMemoriesSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := s.App.Memories.Search(memory.MemorySearchQuery{
+	query := memory.MemorySearchQuery{
 		UserID:   id.UserID,
 		RoleID:   id.RoleID,
 		Category: memory.MemoryCategory(q.Get("category")),
 		Query:    q.Get("query"),
 		Limit:    limit,
-	})
+	}
+	var res memory.MemorySearchResult
+	var err error
+	if s.App.HybridSearch != nil {
+		res, err = s.App.HybridSearch.Search(r.Context(), query)
+	} else {
+		res, err = s.App.Memories.Search(query)
+	}
 	if err != nil {
 		s.trace("memory", "memory_search_failed", map[string]any{"userId": q.Get("userId"), "roleId": q.Get("role"), "error": err.Error()})
 		writeError(w, http.StatusBadRequest, "invalid", "MEMORY_SEARCH_FAILED", err.Error())

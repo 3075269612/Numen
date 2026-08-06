@@ -11,7 +11,9 @@ import (
 	artifactmemory "numen/internal/adapter/artifact/memory"
 	defaultcompress "numen/internal/adapter/compression/default"
 	adaptermcp "numen/internal/adapter/mcp"
+	dedupeadapter "numen/internal/adapter/memory/dedupe"
 	memoryfile "numen/internal/adapter/memory/file"
+	fusionadapter "numen/internal/adapter/memory/fusion"
 	memmemory "numen/internal/adapter/memory/memory"
 	mempolicy "numen/internal/adapter/memory/policy"
 	memwriter "numen/internal/adapter/memory/writer"
@@ -20,6 +22,8 @@ import (
 	personafile "numen/internal/adapter/persona/file"
 	personamemory "numen/internal/adapter/persona/memory"
 	defaultprompt "numen/internal/adapter/prompt/default"
+	semanticindex "numen/internal/adapter/semantic/index"
+	semanticopenai "numen/internal/adapter/semantic/openai"
 	sessionadapter "numen/internal/adapter/session"
 	sessionfile "numen/internal/adapter/session/file"
 	sessionmemory "numen/internal/adapter/session/memory"
@@ -47,22 +51,23 @@ import (
 )
 
 type appConfig struct {
-	StoreMode         string
-	DataDir           string
-	Policy            sandbox.Policy
-	Governance        governance.GovernanceConfig
-	EnablementFile    string
-	AllowOverwrite    bool
-	MemoryFile        string
-	SkillsRoot        string
-	SkillsRegistry    string
-	ReviewEnabled     bool
-	Version           string
-	Model             string
-	ModelConfigPath   string
-	McpServers        []coremcp.ServerConfig
-	McpDescriptors    []coremcp.ToolDescriptor
-	McpHandlerFactory func(tool.Definition) tool.Tool
+	StoreMode          string
+	DataDir            string
+	Policy             sandbox.Policy
+	Governance         governance.GovernanceConfig
+	EnablementFile     string
+	AllowOverwrite     bool
+	MemoryFile         string
+	SkillsRoot         string
+	SkillsRegistry     string
+	ReviewEnabled      bool
+	Version            string
+	Model              string
+	ModelConfigPath    string
+	SemanticConfigPath string
+	McpServers         []coremcp.ServerConfig
+	McpDescriptors     []coremcp.ToolDescriptor
+	McpHandlerFactory  func(tool.Definition) tool.Tool
 }
 
 type app struct {
@@ -78,6 +83,7 @@ type app struct {
 	sessions      corectx.SessionStore
 	checkpoints   corectx.ContextCheckpointStore
 	memories      memory.MemoryStore
+	hybridSearch  memory.HybridSearch
 	memoryWriter  memory.SerializedMemoryWriter
 	skillsStore   skill.SkillStore
 	reviews       skill.ReviewStore
@@ -170,7 +176,41 @@ func buildApp(cfg appConfig) (*app, error) {
 		checkpoints = defaultcompress.NewMemoryCheckpointStore()
 		memories = memmemory.New()
 	}
-	memoryWriter := memwriter.New(memories)
+	var embedder memory.EmbeddingProvider
+	var reranker memory.RerankProvider
+	var semanticIdx memory.SemanticIndexStore
+	var semanticCfg memory.SemanticConfig
+	if cfg.SemanticConfigPath != "" {
+		sc, lerr := loadSemanticConfig(cfg.SemanticConfigPath)
+		if lerr != nil {
+			_ = st.Traces.Append(run.Trace{
+				TraceID: run.NewTraceID(), Kind: "memory", Action: "semantic_config_invalid",
+				Detail: map[string]any{"error": lerr.Error()}, Timestamp: time.Now(),
+			})
+		} else if client, cerr := semanticopenai.NewClient(sc); cerr != nil {
+			_ = st.Traces.Append(run.Trace{
+				TraceID: run.NewTraceID(), Kind: "memory", Action: "semantic_config_invalid",
+				Detail: map[string]any{"error": cerr.Error()}, Timestamp: time.Now(),
+			})
+		} else {
+			embedder = client
+			reranker = client
+			semanticCfg = sc
+			if cfg.StoreMode == "file" {
+				idx := semanticindex.New(cfg.DataDir)
+				idx.Embedder = client
+				semanticIdx = idx
+			} else {
+				idx := semanticindex.NewMemory()
+				idx.Embedder = client
+				semanticIdx = idx
+			}
+			memories = &dedupeadapter.Store{
+				Store: memories, Embedder: client, Index: semanticIdx,
+				Traces: st.Traces, NearThreshold: sc.NearThreshold,
+			}
+		}
+	}
 
 	memPolicy := memory.NewMapMemoryWritePolicy()
 	for user, cats := range cfg.Governance.MemoryBans {
@@ -179,7 +219,13 @@ func buildApp(cfg appConfig) (*app, error) {
 		}
 	}
 	memories = &mempolicy.PolicyStore{Store: memories, Policy: memPolicy, Traces: st.Traces}
-	memoryWriter = memwriter.New(memories)
+	memoryWriter := memwriter.New(memories)
+	hybrid := &fusionadapter.Search{
+		Keyword: memories, Embedder: embedder, Index: semanticIdx, Reranker: reranker,
+		Traces: st.Traces, MinSimilarity: semanticCfg.MinSimilarity,
+		CandidateLimit: semanticCfg.CandidateLimit, TopK: semanticCfg.TopK,
+		RerankCandidateLimit: semanticCfg.RerankCandidateLimit,
+	}
 
 	skillPolicy := skill.NewDefaultSkillWritePolicy()
 	if len(cfg.Governance.SkillTrustedSources) > 0 {
@@ -200,7 +246,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		&filetool.DocumentListToolHandler{Policy: cfg.Policy, Traces: st.Traces},
 		&webtool.FetchToolHandler{},
 		&memorytool.CoreMemoryWriteToolHandler{Store: memories, Traces: st.Traces, RoleID: "default"},
-		&memorytool.CoreMemoryRecallToolHandler{Store: memories, Traces: st.Traces, RoleID: "default", Legacy: mem},
+		&memorytool.CoreMemoryRecallToolHandler{Store: memories, Search: hybrid, Traces: st.Traces, RoleID: "default", Legacy: mem},
 		&skillstool.CoreSkillsListToolHandler{Store: skills},
 		&skillstool.CoreSkillViewToolHandler{Store: skills},
 		&skillstool.CoreSkillManageToolHandler{Store: skills, Legacy: skills},
@@ -343,6 +389,7 @@ func buildApp(cfg appConfig) (*app, error) {
 		sessions:      sessions,
 		checkpoints:   checkpoints,
 		memories:      memories,
+		hybridSearch:  hybrid,
 		memoryWriter:  memoryWriter,
 		skillsStore:   skills,
 		reviews:       reviews,
@@ -387,6 +434,21 @@ func loadOpenAIConfig(path string) (openaimodel.Config, error) {
 		return openaimodel.Config{}, err
 	}
 	return cfg, nil
+}
+
+func loadSemanticConfig(path string) (memory.SemanticConfig, error) {
+	if path == "" {
+		return memory.SemanticConfig{}, fmt.Errorf("--semantic-config required")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return memory.SemanticConfig{}, fmt.Errorf("read semantic config: %w", err)
+	}
+	var cfg memory.SemanticConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return memory.SemanticConfig{}, fmt.Errorf("parse semantic config: %w", err)
+	}
+	return cfg.Normalize()
 }
 
 func registerMcpServers(reg *tool.Registry, traces run.TraceStore, servers []coremcp.ServerConfig, descriptors []coremcp.ToolDescriptor, newHandler func(tool.Definition) tool.Tool) error {

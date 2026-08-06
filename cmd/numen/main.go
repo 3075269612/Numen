@@ -118,6 +118,7 @@ func chatCmd(args []string) error {
 	governancePath := fs.String("governance", "", "governance config json")
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
+	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -133,6 +134,7 @@ func chatCmd(args []string) error {
 	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
+	cfg.SemanticConfigPath = *semanticConfig
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
@@ -171,6 +173,7 @@ func runStart(args []string) error {
 	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
+	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -205,6 +208,7 @@ func runStart(args []string) error {
 	cfg.ReviewEnabled = *reviewEnabled
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
+	cfg.SemanticConfigPath = *semanticConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -536,6 +540,7 @@ func serveCmd(args []string) error {
 	reviewEnabled := fs.Bool("review-enabled", true, "run background review after each run")
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
+	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -557,6 +562,7 @@ func serveCmd(args []string) error {
 	cfg.ReviewEnabled = *reviewEnabled
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
+	cfg.SemanticConfigPath = *semanticConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -589,6 +595,7 @@ func serveCmd(args []string) error {
 		Sessions:        a.sessions,
 		Checkpoints:     a.checkpoints,
 		Memories:        a.memories,
+		HybridSearch:    a.hybridSearch,
 		MemoryWriter:    a.memoryWriter,
 		Skills:          a.skillsStore,
 		Reviews:         a.reviews,
@@ -868,11 +875,14 @@ func memoryCmd(args []string) error {
 	limit := fs.Int("limit", 0, "search limit")
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
+	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg.SemanticConfigPath = *semanticConfig
+	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
@@ -976,7 +986,7 @@ func cliApp(a *app) *cli.App {
 		Runs: a.svc, Traces: a.stores.Traces, Approvals: a.stores.Approvals,
 		Executions: a.executions, Artifacts: a.artifacts, Registry: a.registry,
 		Enablement: a.enablement, Mode: a.stores.Mode,
-		Sessions: a.sessions, Checkpoints: a.checkpoints, Memories: a.memories,
+		Sessions: a.sessions, Checkpoints: a.checkpoints, Memories: a.memories, HybridSearch: a.hybridSearch,
 		MemoryWriter: a.memoryWriter, Skills: a.skillsStore, Reviews: a.reviews,
 		PromptBuilder: a.promptBuilder, Compressor: a.compressor, ModelClient: a.modelClient,
 		Personas: a.personas,

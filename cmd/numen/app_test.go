@@ -9,8 +9,17 @@ import (
 	"numen/internal/adapter/store/memory"
 	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/run"
+	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
 )
+
+func TestBuildAppToleratesMissingSemanticConfig(t *testing.T) {
+	cfg := defaultAppConfig("memory", t.TempDir(), sandbox.DefaultPolicy("."))
+	cfg.SemanticConfigPath = filepath.Join(t.TempDir(), "missing-semantic.json")
+	if _, err := buildApp(cfg); err != nil {
+		t.Fatalf("missing semantic config must not block startup: %v", err)
+	}
+}
 
 func TestRegisterMcpServersWritesSuccessTrace(t *testing.T) {
 	reg := tool.NewRegistry()
