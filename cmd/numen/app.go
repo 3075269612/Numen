@@ -61,6 +61,7 @@ type appConfig struct {
 	SkillsRoot         string
 	SkillsRegistry     string
 	ReviewEnabled      bool
+	ReviewConfigPath   string
 	Version            string
 	Model              string
 	ModelConfigPath    string
@@ -144,9 +145,20 @@ func buildApp(cfg appConfig) (*app, error) {
 
 	mem := memorytool.NewStore(cfg.MemoryFile)
 	skills := &skillstool.Manager{Root: cfg.SkillsRoot, RegistryPath: cfg.SkillsRegistry}
-	reviews := reviewadapter.NewMemoryReviewStore()
+	skills.Traces = st.Traces
+	skills.Now = time.Now
+	var reviews skill.ReviewStore
+	if cfg.StoreMode == "file" {
+		reviews = reviewadapter.NewFileReviewStore(cfg.DataDir)
+	} else {
+		reviews = reviewadapter.NewMemoryReviewStore()
+	}
 	promptBuilder := defaultprompt.New()
 	compressor := defaultcompress.New()
+	reviewCfg, err := reviewadapter.LoadReviewConfig(cfg.ReviewConfigPath)
+	if err != nil {
+		return nil, err
+	}
 	modelClient, err := newModelClient(cfg.Model, cfg.ModelConfigPath)
 	if err != nil {
 		return nil, err
@@ -196,6 +208,7 @@ func buildApp(cfg appConfig) (*app, error) {
 			embedder = client
 			reranker = client
 			semanticCfg = sc
+			skills.Embedder = client
 			if cfg.StoreMode == "file" {
 				idx := semanticindex.New(cfg.DataDir)
 				idx.Embedder = client
@@ -344,7 +357,10 @@ func buildApp(cfg appConfig) (*app, error) {
 	applier.Whitelist = governance.NewWhitelist(cfg.Governance.AutomationWhitelist...)
 	applier.Traces = st.Traces
 	applier.Source = skill.TrustedExperienceApplier
-	scheduler := &reviewadapter.Scheduler{Reviews: reviews, Applier: applier, Traces: st.Traces, Client: modelClient, Enabled: cfg.ReviewEnabled, RoleID: "default"}
+	scheduler := &reviewadapter.Scheduler{
+		Reviews: reviews, Applier: applier, Traces: st.Traces, Client: modelClient,
+		Enabled: cfg.ReviewEnabled, RoleID: "default", Policy: &reviewCfg, Sessions: sessions,
+	}
 	svc.OnRunFinished = func(r run.Run) {
 		_ = sessionadapter.CaptureRun(r, sessions)
 		scheduler.OnRunFinished(r)

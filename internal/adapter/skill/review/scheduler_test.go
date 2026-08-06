@@ -7,6 +7,7 @@ import (
 	"time"
 
 	memfile "numen/internal/adapter/memory/file"
+	sessionmemory "numen/internal/adapter/session/memory"
 	storemem "numen/internal/adapter/store/memory"
 	corectx "numen/internal/core/context"
 	"numen/internal/core/run"
@@ -25,7 +26,7 @@ func TestSchedulerRunsReviewAfterRun(t *testing.T) {
 	}
 	s.OnRunFinished(run.Run{
 		RunID: "r1", SessionID: "s1", UserID: "u1",
-		TraceID: "trace_1", Status: run.StatusSucceeded,
+		TraceID: "trace_1", Status: run.StatusSucceeded, ToolCallCount: 3,
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -51,7 +52,7 @@ func TestSchedulerBuildsSkillWritePlansFromModel(t *testing.T) {
 	}
 	s.OnRunFinished(run.Run{
 		RunID: "r2", SessionID: "s2", UserID: "u2",
-		TraceID: "trace_2", Status: run.StatusSucceeded,
+		TraceID: "trace_2", Status: run.StatusSucceeded, ToolCallCount: 3,
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -80,7 +81,7 @@ func TestSchedulerFailureOnlyWritesTrace(t *testing.T) {
 	}
 	s.OnRunFinished(run.Run{
 		RunID: "r3", SessionID: "s3", UserID: "u3",
-		TraceID: "trace_3", Status: run.StatusSucceeded,
+		TraceID: "trace_3", Status: run.StatusSucceeded, ToolCallCount: 3,
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -116,7 +117,7 @@ func TestSchedulerOnTraceReceivesReviewEvents(t *testing.T) {
 	}
 	s.OnRunFinished(run.Run{
 		RunID: "r4", SessionID: "s4", UserID: "u4",
-		TraceID: "trace_4", Status: run.StatusSucceeded,
+		TraceID: "trace_4", Status: run.StatusSucceeded, ToolCallCount: 3,
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -131,6 +132,77 @@ func TestSchedulerOnTraceReceivesReviewEvents(t *testing.T) {
 	}
 	if got[0].EventType != run.EventBackgroundReviewStarted || got[1].EventType != run.EventBackgroundReviewFinished {
 		t.Fatalf("unexpected onTrace events: %+v", got)
+	}
+}
+
+func TestSchedulerSkipsLowActivity(t *testing.T) {
+	reviews := NewMemoryReviewStore()
+	traces := storemem.NewTraceStore()
+	s := &Scheduler{
+		Reviews: reviews,
+		Applier: &failingApplier{},
+		Traces:  traces,
+		Enabled: true,
+		RoleID:  "default",
+	}
+	s.OnRunFinished(run.Run{
+		RunID: "r-low", SessionID: "s-low", UserID: "u-low",
+		TraceID: "trace-low", Status: run.StatusSucceeded,
+	})
+	if _, err := reviews.Get("review-r-low"); !errors.Is(err, skill.ErrNotFound) {
+		t.Fatalf("low activity should not create review: %v", err)
+	}
+	all, _ := traces.ListByRun("r-low")
+	found := false
+	for _, tr := range all {
+		if tr.Action == run.ReviewSkipped {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected review_skipped trace, got %+v", all)
+	}
+}
+
+func TestSchedulerExplicitSignalUsesHighConfidence(t *testing.T) {
+	mem, _ := memfile.New(t.TempDir())
+	skills := &fakeSkillStore{}
+	reviews := NewMemoryReviewStore()
+	sessions := sessionmemory.New()
+	_ = sessions.Create(corectx.Session{SessionID: "s-exp", UserID: "u-exp", CreatedAt: time.Now()})
+	_ = sessions.AppendMessage("s-exp", corectx.Message{
+		ID: "m1", Role: corectx.RoleUser, Content: "请记住我以后回复要简洁",
+	})
+	s := &Scheduler{
+		Reviews:  reviews,
+		Applier:  New(mem, skills),
+		Client:   &fakeReviewClient{},
+		Enabled:  true,
+		RoleID:   "default",
+		Sessions: sessions,
+	}
+	s.OnRunFinished(run.Run{
+		RunID: "r-exp", SessionID: "s-exp", UserID: "u-exp",
+		TraceID: "trace-exp", Status: run.StatusSucceeded,
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	var review skill.ExperienceReview
+	for time.Now().Before(deadline) {
+		cur, err := reviews.Get("review-r-exp")
+		if err == nil && cur.Status == skill.ReviewSucceeded {
+			review = cur
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if review.ReviewID == "" {
+		t.Fatal("explicit review did not succeed")
+	}
+	if review.TriggerKind != skill.ReviewTriggerExplicit {
+		t.Fatalf("expected explicit trigger, got %s", review.TriggerKind)
+	}
+	if len(review.MemoryWrites) == 0 || review.MemoryWrites[0].Confidence != 90 {
+		t.Fatalf("expected explicit confidence 90, got %+v", review.MemoryWrites)
 	}
 }
 

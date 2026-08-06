@@ -19,9 +19,20 @@ func (f *fakeStore) Load(id string) (skill.SkillDocument, error) {
 	return skill.SkillDocument{SkillID: id, Body: "full body"}, nil
 }
 
-func (f *fakeStore) CreateDraft(doc skill.SkillDocument) error { return nil }
-func (f *fakeStore) Enable(id, trace string) error             { return nil }
-func (f *fakeStore) Disable(id, trace string) error            { return nil }
+func (f *fakeStore) CreateDraft(doc skill.SkillDocument) error         { return nil }
+func (f *fakeStore) Enable(id, trace string) error                     { return nil }
+func (f *fakeStore) Disable(id, trace string) error                    { return nil }
+func (f *fakeStore) Patch(doc skill.SkillDocument, trace string) error { return nil }
+func (f *fakeStore) Archive(id, trace string) error                    { return nil }
+func (f *fakeStore) Pin(id, trace string) error                        { return nil }
+func (f *fakeStore) Unpin(id, trace string) error                      { return nil }
+func (f *fakeStore) Stats(id string) (skill.SkillStats, error) {
+	return skill.SkillStats{}, nil
+}
+func (f *fakeStore) RecordUse(id string, source skill.SkillSource) error { return nil }
+func (f *fakeStore) Similar(threshold float64) ([]skill.SkillSimilaritySuggestion, error) {
+	return nil, nil
+}
 
 func TestIndexOnlyInjection(t *testing.T) {
 	i := New(&fakeStore{entries: []skill.SkillIndexEntry{

@@ -119,6 +119,7 @@ func chatCmd(args []string) error {
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
+	reviewConfig := fs.String("review-config", "", "review config file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -135,6 +136,7 @@ func chatCmd(args []string) error {
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
+	cfg.ReviewConfigPath = *reviewConfig
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
@@ -174,6 +176,7 @@ func runStart(args []string) error {
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
+	reviewConfig := fs.String("review-config", "", "review config file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -209,6 +212,7 @@ func runStart(args []string) error {
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
+	cfg.ReviewConfigPath = *reviewConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -541,6 +545,7 @@ func serveCmd(args []string) error {
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
 	modelConfig := fs.String("model-config", "", "model config file for openai")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
+	reviewConfig := fs.String("review-config", "", "review config file")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	encodings := fs.String("allowed-encodings", sandbox.DefaultEncoding, "allowed encodings (comma separated)")
@@ -563,6 +568,7 @@ func serveCmd(args []string) error {
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
+	cfg.ReviewConfigPath = *reviewConfig
 	if *governancePath != "" {
 		gc, lerr := loadGovernanceConfig(*governancePath, *baseDir)
 		if lerr != nil {
@@ -916,24 +922,42 @@ func memoryCmd(args []string) error {
 
 func skillsCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("skills subcommand required: index|view|enable")
+		return fmt.Errorf("skills subcommand required: index|view|stats|similar|enable|patch|archive|pin|unpin")
 	}
 	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
 	storeMode := fs.String("store", "file", "memory|file")
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
-	sourceTrace := fs.String("source-trace", "", "source trace id for skill enable")
-	user := fs.String("user", "", "user id for skill enable")
-	session := fs.String("session", "", "session id for skill enable")
-	role := fs.String("role", "", "role id for skill enable")
+	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
+	sourceTrace := fs.String("source-trace", "", "source trace id for lifecycle operation")
+	user := fs.String("user", "", "user id for lifecycle operation")
+	session := fs.String("session", "", "session id for lifecycle operation")
+	role := fs.String("role", "", "role id for lifecycle operation")
+	threshold := fs.Float64("threshold", 0.75, "similarity threshold")
+	body := fs.String("body", "", "skill body for patch")
+	bodyFile := fs.String("body-file", "", "skill body file for patch")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg.SemanticConfigPath = *semanticConfig
+	a, err := buildApp(cfg)
 	if err != nil {
 		return err
 	}
 	app := cliApp(a)
+	requireLifecycleFlags := func() error {
+		if len(pos) == 0 {
+			return fmt.Errorf("skillId required")
+		}
+		if *sourceTrace == "" {
+			return fmt.Errorf("--source-trace required")
+		}
+		if *user == "" || *session == "" || *role == "" {
+			return fmt.Errorf("--user, --session, and --role required")
+		}
+		return nil
+	}
 	switch args[0] {
 	case "index":
 		app.SkillsIndex()
@@ -942,17 +966,50 @@ func skillsCmd(args []string) error {
 			return fmt.Errorf("skillId required")
 		}
 		app.SkillView(pos[0])
+	case "stats":
+		skillID := ""
+		if len(pos) > 0 {
+			skillID = pos[0]
+		}
+		app.SkillStats(skillID)
+	case "similar":
+		app.SkillSimilar(*threshold)
 	case "enable":
-		if len(pos) == 0 {
-			return fmt.Errorf("skillId required")
-		}
-		if *sourceTrace == "" {
-			return fmt.Errorf("--source-trace required for enable")
-		}
-		if *user == "" || *session == "" || *role == "" {
-			return fmt.Errorf("--user, --session, and --role required for enable")
+		if err := requireLifecycleFlags(); err != nil {
+			return err
 		}
 		app.SkillEnable(pos[0], *sourceTrace, *user, *session, *role)
+	case "patch":
+		if err := requireLifecycleFlags(); err != nil {
+			return err
+		}
+		patchBody := *body
+		if *bodyFile != "" {
+			data, rerr := os.ReadFile(*bodyFile)
+			if rerr != nil {
+				return rerr
+			}
+			patchBody = string(data)
+		}
+		if patchBody == "" {
+			return fmt.Errorf("--body or --body-file required for patch")
+		}
+		app.SkillPatch(pos[0], *sourceTrace, *user, *session, *role, patchBody)
+	case "archive":
+		if err := requireLifecycleFlags(); err != nil {
+			return err
+		}
+		app.SkillArchive(pos[0], *sourceTrace, *user, *session, *role)
+	case "pin":
+		if err := requireLifecycleFlags(); err != nil {
+			return err
+		}
+		app.SkillPin(pos[0], *sourceTrace, *user, *session, *role)
+	case "unpin":
+		if err := requireLifecycleFlags(); err != nil {
+			return err
+		}
+		app.SkillUnpin(pos[0], *sourceTrace, *user, *session, *role)
 	default:
 		return fmt.Errorf("unknown skills subcommand %q", args[0])
 	}

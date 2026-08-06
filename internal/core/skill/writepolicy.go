@@ -84,3 +84,17 @@ func (v *SourceTraceValidator) ValidateSkillSource(traceID string, id governance
 	}
 	return nil
 }
+
+// ValidateSkillSourceForSkill verifies a source trace belongs to a skill's
+// recorded source history in addition to being a valid ExperienceApplier trace.
+func (v *SourceTraceValidator) ValidateSkillSourceForSkill(traceID string, id governance.Identity, history []string) error {
+	if err := v.ValidateSkillSource(traceID, id); err != nil {
+		return err
+	}
+	for _, h := range history {
+		if h == traceID {
+			return nil
+		}
+	}
+	return fmt.Errorf("source trace does not belong to skill source history")
+}

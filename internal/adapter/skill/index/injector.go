@@ -2,6 +2,7 @@ package index
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"numen/internal/core/skill"
@@ -30,11 +31,21 @@ func (i *Injector) Render() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("以下是你可复用的技能索引。仅当当前任务确实匹配时才用 skills_view 加载完整步骤：\n")
-	n := 0
+	var active []skill.SkillIndexEntry
 	for _, e := range entries {
 		if e.Status != skill.SkillActive || !e.Enabled {
 			continue
 		}
+		active = append(active, e)
+	}
+	sort.Slice(active, func(a, b int) bool {
+		if active[a].Pinned != active[b].Pinned {
+			return active[a].Pinned
+		}
+		return active[a].SkillID < active[b].SkillID
+	})
+	n := 0
+	for _, e := range active {
 		if i.MaxSkills > 0 && n >= i.MaxSkills {
 			break
 		}

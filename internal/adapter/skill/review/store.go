@@ -1,7 +1,6 @@
 package review
 
 import (
-	"sort"
 	"sync"
 
 	"numen/internal/core/skill"
@@ -59,6 +58,5 @@ func (s *MemoryReviewStore) ListByRun(runID string) ([]skill.ExperienceReview, e
 			out = append(out, r)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
-	return out, nil
+	return latestByID(out), nil
 }

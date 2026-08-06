@@ -100,5 +100,16 @@ func (f *fakeSkillStore) CreateDraft(doc skill.SkillDocument) error {
 	f.draftStatus = doc.Status
 	return nil
 }
-func (f *fakeSkillStore) Enable(id, trace string) error  { return nil }
-func (f *fakeSkillStore) Disable(id, trace string) error { return nil }
+func (f *fakeSkillStore) Enable(id, trace string) error                     { return nil }
+func (f *fakeSkillStore) Disable(id, trace string) error                    { return nil }
+func (f *fakeSkillStore) Patch(doc skill.SkillDocument, trace string) error { return nil }
+func (f *fakeSkillStore) Archive(id, trace string) error                    { return nil }
+func (f *fakeSkillStore) Pin(id, trace string) error                        { return nil }
+func (f *fakeSkillStore) Unpin(id, trace string) error                      { return nil }
+func (f *fakeSkillStore) Stats(id string) (skill.SkillStats, error) {
+	return skill.SkillStats{}, nil
+}
+func (f *fakeSkillStore) RecordUse(id string, source skill.SkillSource) error { return nil }
+func (f *fakeSkillStore) Similar(threshold float64) ([]skill.SkillSimilaritySuggestion, error) {
+	return nil, nil
+}

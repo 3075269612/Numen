@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "minToolCalls": 3,
+  "minModelCalls": 8,
+  "explicitConfidence": 90,
+  "inferredConfidence": 80,
+  "explicitSignalKeywords": [
+    "记住", "记得", "以后", "总是", "每次", "流程", "工作流",
+    "改变", "优化", "技能", "remember", "always", "workflow",
+    "change", "skill"
+  ]
+}

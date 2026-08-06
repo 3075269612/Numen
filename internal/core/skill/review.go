@@ -16,6 +16,14 @@ const (
 	ReviewFailed    ReviewStatus = "failed"
 )
 
+// ReviewTriggerKind distinguishes explicit and inferred review triggers.
+type ReviewTriggerKind string
+
+const (
+	ReviewTriggerExplicit ReviewTriggerKind = "explicit"
+	ReviewTriggerInferred ReviewTriggerKind = "inferred"
+)
+
 // SkillWritePlan is one draft skill produced by a review.
 type SkillWritePlan struct {
 	SkillID       string
@@ -34,6 +42,8 @@ type ExperienceReview struct {
 	RoleID        string                      `json:"roleId"`
 	SourceTraceID string                      `json:"sourceTraceId"`
 	Status        ReviewStatus                `json:"status"`
+	TriggerKind   ReviewTriggerKind           `json:"triggerKind,omitempty"`
+	TriggerReason string                      `json:"triggerReason,omitempty"`
 	MemoryWrites  []memory.MemoryWriteRequest `json:"memoryWrites,omitempty"`
 	SkillWrites   []SkillWritePlan            `json:"skillWrites,omitempty"`
 	Error         string                      `json:"error,omitempty"`

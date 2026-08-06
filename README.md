@@ -61,7 +61,13 @@ numen memory archive --user <userId> --id <memoryId>
 numen memory search --user <userId> --role <roleId> --query "<text>"
 numen skills index
 numen skills view <skillId>
-numen skills enable <skillId>
+numen skills stats [skillId]
+numen skills similar [--threshold 0.75]
+numen skills enable <skillId> --source-trace <traceId> --user <userId> --session <sessionId> --role <roleId>
+numen skills patch <skillId> --source-trace <traceId> --user <userId> --session <sessionId> --role <roleId> --body-file <path>
+numen skills archive <skillId> --source-trace <traceId> --user <userId> --session <sessionId> --role <roleId>
+numen skills pin <skillId> --source-trace <traceId> --user <userId> --session <sessionId> --role <roleId>
+numen skills unpin <skillId> --source-trace <traceId> --user <userId> --session <sessionId> --role <roleId>
 numen reviews list --run <runId>
 ```
 
@@ -86,7 +92,17 @@ user/session/run 三层启用列表配置文件。
 
 角色卡与风格条目按用户私有存储。角色卡可引用一个或多个风格条目；导入默认禁用，需显式启用。对话、REST 与 SSE 在发起时按 `roleId` 解析已启用角色卡，并把角色设定、世界背景、回复风格、示例对话与风格要求稳定写入系统提示前缀；缺少可用角色卡时回退默认 Numen 行为并记录 trace。`context build` 支持 `--user` 与 `--role` 查看对应稳定提示。
 
+## Background Review & Skill Lifecycle
+
 ## Model Configuration
+
+后台复盘默认使用保守触发策略：工具调用数达到 3 次、模型调用轮数达到 8 次，或用户消息命中显式信号词时才创建复盘。`--review-config <file>` 可覆盖阈值、信号词与置信度；示例见 `review.json`。
+
+显式信号触发的复盘记忆写入置信度为 90，推断触发为 80，并可在复盘记录中通过 `triggerKind` 区分。
+
+技能生命周期写入必须携带 `--source-trace` 与完整身份：启用要求来源精确匹配草稿，补丁、归档、固定、取消固定要求来源属于该技能来源历史。模型工具 `skills_manage` 不提供生命周期写入权限。
+
+技能统计通过 `numen skills stats [skillId]` 查询使用次数、最近使用、固定状态与来源；`numen skills similar` 返回只读的归档/合并建议，不自动修改技能。
 
 默认使用本地确定性模型（`deterministic`），无需外部网络，可离线完成 calculator
 工具调用闭环。需要接入真实模型时使用 OpenAI-compatible 服务：
@@ -278,7 +294,7 @@ toolRiskLevel），不实现 stdio/HTTP 传输；未来接入的 MCP 工具必�
   来源追踪。
 - 角色卡与风格条目布局为 `data-dir/roles/<userId>/<roleId>.json` 与
   `data-dir/styles/<userId>/<styleId>.json`；`--store memory` 提供等价内存行为。
-- 技能只向 Prompt 注入索引；完整 SKILL.md 通过 skills_view 按需加载。后台复盘默认
-  在每次运行结束后执行，复盘产生的技能默认进入草稿/禁用状态。
+- 技能只向 Prompt 注入索引；完整 SKILL.md 通过 skills_view 按需加载。后台复盘仅在
+  工具调用达到门槛、模型轮数达到门槛或显式信号命中时执行，复盘产生的技能默认进入草稿/禁用状态。
 - 附件仅当轮随请求发送，不持久化附件本体。
 - 本仓库不包含外部人事业务场景。

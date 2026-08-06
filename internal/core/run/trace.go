@@ -51,6 +51,20 @@ const (
 	MemoryWriteDuplicate   = "memory_write_duplicate"
 )
 
+// Skill and review trace action names.
+const (
+	SkillUse        = "skill_use"
+	SkillEnable     = "skill_enable"
+	SkillPatch      = "skill_patch"
+	SkillArchive    = "skill_archive"
+	SkillPin        = "skill_pin"
+	SkillUnpin      = "skill_unpin"
+	SkillStats      = "skill_stats"
+	SkillSimilar    = "skill_similar"
+	ReviewTriggered = "review_triggered"
+	ReviewSkipped   = "review_skipped"
+)
+
 // Trace is the observable record for runs, tools, permissions, and approvals.
 type Trace struct {
 	TraceID   string         `json:"traceId"`

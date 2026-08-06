@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 
+	"numen/internal/core/run"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
 )
@@ -50,7 +51,7 @@ func (h *CoreSkillViewToolHandler) Definition() tool.Definition {
 		RiskLevel: tool.RiskLow, Source: tool.SourceBuiltin, EnabledByDefault: true,
 	}
 }
-func (h *CoreSkillViewToolHandler) Run(_ context.Context, input map[string]any) tool.Result {
+func (h *CoreSkillViewToolHandler) Run(ctx context.Context, input map[string]any) tool.Result {
 	if h.Store == nil {
 		return tool.Error(tool.KindToolError, "SKILLS_UNAVAILABLE", "skill store not configured")
 	}
@@ -58,6 +59,17 @@ func (h *CoreSkillViewToolHandler) Run(_ context.Context, input map[string]any) 
 	doc, err := h.Store.Load(name)
 	if err != nil {
 		return tool.Error(tool.KindNotFound, "SKILL_NOT_FOUND", err.Error())
+	}
+	if recorder, ok := h.Store.(interface {
+		RecordUse(skillID string, source skill.SkillSource) error
+	}); ok {
+		source := skill.SkillSource{Action: skill.SkillActionUse}
+		if rc, ok := run.RunContextFrom(ctx); ok {
+			source.UserID = rc.UserID
+			source.SessionID = rc.SessionID
+			source.RoleID = rc.RoleID
+		}
+		_ = recorder.RecordUse(name, source)
 	}
 	return tool.Success(map[string]any{"name": doc.Name, "content": doc.Body})
 }

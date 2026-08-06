@@ -14,18 +14,37 @@ import (
 
 // Scheduler triggers a background review when a run finishes.
 type Scheduler struct {
-	Reviews skill.ReviewStore
-	Applier skill.ExperienceApplier
-	Traces  run.TraceStore
-	Client  corectx.ModelClient
-	Enabled bool
-	RoleID  string
-	OnTrace func(run.Trace)
+	Reviews  skill.ReviewStore
+	Applier  skill.ExperienceApplier
+	Traces   run.TraceStore
+	Client   corectx.ModelClient
+	Enabled  bool
+	RoleID   string
+	Policy   *ReviewConfig
+	Sessions corectx.SessionStore
+	OnTrace  func(run.Trace)
 }
 
 // OnRunFinished is called by the run lifecycle after a terminal state.
 func (s *Scheduler) OnRunFinished(r run.Run) {
 	if !s.Enabled || s.Reviews == nil || s.Applier == nil {
+		return
+	}
+	policy := DefaultReviewConfig()
+	if s.Policy != nil {
+		policy = *s.Policy
+		policy.Normalize()
+	}
+	if !policy.Enabled {
+		return
+	}
+	var messages []corectx.Message
+	if s.Sessions != nil {
+		messages, _ = s.Sessions.LoadMessages(string(r.SessionID))
+	}
+	decision := policy.Decide(r, messages)
+	if !decision.Trigger {
+		s.traceSkip(r, "below thresholds and no explicit signal")
 		return
 	}
 	roleID := s.RoleID
@@ -35,7 +54,11 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 	if roleID == "" {
 		roleID = "default"
 	}
-	memoryWrites, skillWrites := s.reviewPlans(r, roleID)
+	confidence := policy.InferredConfidence
+	if decision.Kind == skill.ReviewTriggerExplicit {
+		confidence = policy.ExplicitConfidence
+	}
+	memoryWrites, skillWrites := s.reviewPlans(r, roleID, confidence)
 	review := skill.ExperienceReview{
 		ReviewID:      fmt.Sprintf("review-%s", r.RunID),
 		RunID:         string(r.RunID),
@@ -44,13 +67,18 @@ func (s *Scheduler) OnRunFinished(r run.Run) {
 		RoleID:        roleID,
 		SourceTraceID: r.TraceID,
 		Status:        skill.ReviewPending,
+		TriggerKind:   decision.Kind,
+		TriggerReason: decision.Reason,
 		MemoryWrites:  memoryWrites,
 		SkillWrites:   skillWrites,
 		CreatedAt:     time.Now(),
 	}
 	_ = s.Reviews.Save(review)
-	_ = s.trace(review, run.EventBackgroundReviewStarted, map[string]any{"runId": string(r.RunID), "reviewId": review.ReviewID})
-	go s.execute(review)
+	_ = s.trace(review, run.EventBackgroundReviewStarted, map[string]any{
+		"runId": string(r.RunID), "reviewId": review.ReviewID,
+		"triggerKind": decision.Kind, "triggerReason": decision.Reason,
+	})
+	s.execute(review)
 }
 
 type reviewPayload struct {
@@ -66,7 +94,7 @@ type reviewPayload struct {
 	} `json:"skill_writes"`
 }
 
-func (s *Scheduler) reviewPlans(r run.Run, roleID string) ([]memory.MemoryWriteRequest, []skill.SkillWritePlan) {
+func (s *Scheduler) reviewPlans(r run.Run, roleID string, confidence int) ([]memory.MemoryWriteRequest, []skill.SkillWritePlan) {
 	var memoryWrites []memory.MemoryWriteRequest
 	var skillWrites []skill.SkillWritePlan
 	if s.Client != nil {
@@ -83,7 +111,7 @@ func (s *Scheduler) reviewPlans(r run.Run, roleID string) ([]memory.MemoryWriteR
 						memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
 							UserID: string(r.UserID), RoleID: roleID, Category: cat, Scope: memory.ScopeRole,
 							Content: w.Content, SourceSessionID: string(r.SessionID),
-							SourceTraceID: r.TraceID, Confidence: 80,
+							SourceTraceID: r.TraceID, Confidence: confidence,
 						})
 					}
 				}
@@ -103,10 +131,30 @@ func (s *Scheduler) reviewPlans(r run.Run, roleID string) ([]memory.MemoryWriteR
 		memoryWrites = append(memoryWrites, memory.MemoryWriteRequest{
 			UserID: string(r.UserID), RoleID: roleID, Category: memory.CategorySummary,
 			Scope: memory.ScopeRole, Content: fmt.Sprintf("run %s finished with status %s", r.RunID, r.Status),
-			SourceSessionID: string(r.SessionID), SourceTraceID: r.TraceID, Confidence: 80,
+			SourceSessionID: string(r.SessionID), SourceTraceID: r.TraceID, Confidence: confidence,
 		})
 	}
 	return memoryWrites, skillWrites
+}
+
+func (s *Scheduler) traceSkip(r run.Run, reason string) {
+	if s.Traces == nil {
+		return
+	}
+	tr := run.Trace{
+		TraceID:   run.NewTraceID(),
+		RunID:     string(r.RunID),
+		SessionID: string(r.SessionID),
+		UserID:    string(r.UserID),
+		RoleID:    string(r.RoleID),
+		Kind:      "review",
+		Action:    run.ReviewSkipped,
+		Detail:    map[string]any{"reason": reason},
+		Timestamp: time.Now(),
+	}
+	if err := s.Traces.Append(tr); err == nil && s.OnTrace != nil {
+		s.OnTrace(tr)
+	}
 }
 
 func (s *Scheduler) execute(review skill.ExperienceReview) {

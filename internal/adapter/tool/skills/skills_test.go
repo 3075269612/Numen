@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	skillstool "numen/internal/adapter/tool/skills"
+	"numen/internal/core/tool"
 )
 
 func newManager(t *testing.T) (*skillstool.Manager, string, string) {
@@ -32,7 +33,6 @@ func TestSkillsListViewEnableDisable(t *testing.T) {
 	mgr, _, alpha := newManager(t)
 	list := &skillstool.SkillsListToolHandler{Manager: mgr}
 	view := &skillstool.SkillViewToolHandler{Manager: mgr}
-	manage := &skillstool.SkillManageToolHandler{Manager: mgr}
 
 	res := list.Run(context.Background(), map[string]any{})
 	if res.Kind != "success" || len(res.Data.(map[string]any)["skills"].([]map[string]any)) != 2 {
@@ -41,8 +41,8 @@ func TestSkillsListViewEnableDisable(t *testing.T) {
 	if res := view.Run(context.Background(), map[string]any{"name": alpha}); res.Kind != "success" {
 		t.Fatalf("skills view failed: %+v", res)
 	}
-	if res := manage.Run(context.Background(), map[string]any{"op": "enable", "name": alpha}); res.Kind != "success" {
-		t.Fatalf("enable failed: %+v", res)
+	if err := mgr.Enable(alpha, "trace-1"); err != nil {
+		t.Fatalf("enable failed: %v", err)
 	}
 	b, err := os.ReadFile(mgr.RegistryPath)
 	if err != nil {
@@ -69,18 +69,28 @@ func TestSkillsListViewEnableDisable(t *testing.T) {
 			t.Fatalf("skill should be enabled: %+v", items)
 		}
 	}
-	if res := manage.Run(context.Background(), map[string]any{"op": "disable", "name": alpha}); res.Kind != "success" {
-		t.Fatalf("disable failed: %+v", res)
+	if err := mgr.Disable(alpha, "trace-2"); err != nil {
+		t.Fatalf("disable failed: %v", err)
+	}
+}
+
+func TestSkillManageToolDeniesLifecycleWrites(t *testing.T) {
+	mgr, _, alpha := newManager(t)
+	manage := &skillstool.SkillManageToolHandler{Manager: mgr}
+	if res := manage.Run(context.Background(), map[string]any{"op": "enable", "name": alpha}); res.Status != tool.ResultDenied {
+		t.Fatalf("enable should be denied: %+v", res)
+	}
+	if res := manage.Run(context.Background(), map[string]any{"op": "archive", "name": alpha}); res.Status != tool.ResultDenied {
+		t.Fatalf("archive should be denied: %+v", res)
 	}
 }
 
 func TestSkillsInstallRejectsEscape(t *testing.T) {
 	mgr, root, _ := newManager(t)
-	manage := &skillstool.SkillManageToolHandler{Manager: mgr}
-	if res := manage.Run(context.Background(), map[string]any{"op": "install", "name": "beta", "path": "beta"}); res.Kind != "success" {
-		t.Fatalf("install failed: %+v", res)
+	if err := mgr.Install("beta", "beta"); err != nil {
+		t.Fatalf("install failed: %v", err)
 	}
-	if res := manage.Run(context.Background(), map[string]any{"op": "install", "name": "evil", "path": filepath.Join(root, "..", "outside")}); res.ErrorKind == "" {
-		t.Fatalf("escape should be rejected: %+v", res)
+	if err := mgr.Install("evil", filepath.Join(root, "..", "outside")); err == nil {
+		t.Fatal("escape should be rejected")
 	}
 }

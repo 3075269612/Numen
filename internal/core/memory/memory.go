@@ -77,16 +77,16 @@ type MemoryEntry struct {
 
 // MemoryWriteRequest is a validated memory write command.
 type MemoryWriteRequest struct {
-	MemoryID        string
-	UserID          string
-	RoleID          string
-	Category        MemoryCategory
-	Scope           MemoryScope
-	Content         string
-	SourceSessionID string
-	SourceMessageID string
-	SourceTraceID   string
-	Confidence      int
+	MemoryID        string         `json:"memoryId,omitempty"`
+	UserID          string         `json:"userId,omitempty"`
+	RoleID          string         `json:"roleId,omitempty"`
+	Category        MemoryCategory `json:"category,omitempty"`
+	Scope           MemoryScope    `json:"scope,omitempty"`
+	Content         string         `json:"content,omitempty"`
+	SourceSessionID string         `json:"sourceSessionId,omitempty"`
+	SourceMessageID string         `json:"sourceMessageId,omitempty"`
+	SourceTraceID   string         `json:"sourceTraceId,omitempty"`
+	Confidence      int            `json:"confidence,omitempty"`
 }
 
 // Validate enforces write invariants.
