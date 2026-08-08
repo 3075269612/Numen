@@ -17,27 +17,32 @@ Spec Kit 官方核心流程为 `Spec → Plan → Tasks → Implement`，前后�
 [Spec Kit 官方文档](https://github.github.io/spec-kit/)。
 
 ```mermaid
-flowchart LR
-    A["speckit.constitution<br/>建立项目原则"]
-    B["speckit.specify<br/>编写规格 spec.md"]
-    C["speckit.clarify<br/>澄清需求（可选）"]
-    D["speckit.plan<br/>技术方案 plan.md"]
-    E["speckit.tasks<br/>拆解任务 tasks.md"]
-    F["speckit.analyze<br/>交叉检查（可选）"]
-    G["speckit.implement<br/>执行实现"]
-    H["speckit.converge<br/>收敛与验收"]
-    I["GitHub Issues"]
+flowchart TB
+    subgraph CORE["核心流程"]
+        direction TB
+        A["speckit.constitution<br/>建立项目原则"]
+        B["speckit.specify<br/>编写规格 spec.md"]
+        D["speckit.plan<br/>技术方案 plan.md"]
+        E["speckit.tasks<br/>拆解任务 tasks.md"]
+        G["speckit.implement<br/>执行实现"]
+        H["speckit.converge<br/>收敛与验收"]
+        A --> B --> D --> E --> G --> H
+    end
 
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-    E --> F
-    F --> G
-    G --> H
+    subgraph OPT["可选门禁"]
+        direction LR
+        C["speckit.clarify<br/>澄清需求"]
+        F["speckit.analyze<br/>交叉检查"]
+        I["GitHub Issues"]
+    end
+
+    B -.-> C -.-> D
+    E -.-> F -.-> G
+    E -.-> I
     H -. "新需求 / 规格变更" .-> B
-    E -. "speckit.taskstoissues（可选）" .-> I
 
+    style CORE fill:#eef7ff,stroke:#93c5fd
+    style OPT fill:#fef6e0,stroke:#fcd34d
     classDef core fill:#eef7ff,stroke:#3b82f6,color:#0f2b4c;
     classDef optional fill:#fef6e0,stroke:#d97706,color:#5c3a00;
     classDef done fill:#e9f9ef,stroke:#16a34a,color:#14532d;
@@ -106,30 +111,26 @@ flowchart TB
 sequenceDiagram
     autonumber
     participant U as 用户
-    participant E as 入口
-    participant R as AgentRuntime
-    participant L as ConversationLoop
+    participant H as AgentRuntime
+    participant L as 对话循环
     participant M as 模型
-    participant G as Governance
-    participant T as 工具 / MCP
-    participant S as 存储与 Trace
+    participant T as 工具 / 治理
+    participant S as 存储 / Trace
 
-    U->>E: 发送消息
-    E->>R: 创建或续跑 run
-    R->>L: 进入对话循环
+    U->>H: 发送消息
+    H->>L: 创建或续跑 run
     L->>M: 构建上下文并请求模型
-    M-->>L: 回复或 tool_calls
+    M-->>L: 回复 / tool_calls
 
     alt 需要调用工具
-        L->>G: 风险判定 / 人工审批
-        G->>T: 分发工具调用
+        L->>T: 风险判定 / 人工审批
         T->>S: 持久化执行结果与 trace
         T-->>L: 返回工具结果
         L->>M: 继续下一轮
     else 生成最终回复
         L->>S: 持久化消息与 run
-        L-->>E: 返回最终响应
-        E-->>U: 展示结果
+        L-->>H: 返回最终响应
+        H-->>U: 展示结果
     end
 ```
 
