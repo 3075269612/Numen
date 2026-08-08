@@ -82,3 +82,20 @@ func waitStatus(t *testing.T, svc *run.Service, id run.ID, want run.Status) run.
 	t.Fatalf("run %s never reached %s (last=%s)", id, want, cur.Status)
 	return cur
 }
+
+func waitTraceEvent(t *testing.T, traces run.TraceStore, runID string, want run.EventType) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		all, err := traces.ListByRun(runID)
+		if err == nil {
+			for _, tr := range all {
+				if tr.EventType == want {
+					return
+				}
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("run %s never emitted trace event %s", runID, want)
+}

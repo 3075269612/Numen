@@ -104,6 +104,25 @@ func (s *RunStore) Update(r run.Run) error {
 	return appendLine(s.runPath(r.RunID), r)
 }
 
+func (s *RunStore) UpdateIfNotTerminal(r run.Run) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cur run.Run
+	if err := readLastLine(s.runPath(r.RunID), &cur); err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotFound) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	if cur.Status.IsTerminal() {
+		return false, nil
+	}
+	if err := appendLine(s.runPath(r.RunID), r); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // TraceStore persists traces as JSON Lines under root/traces/<runID>.jsonl.
 type TraceStore struct {
 	root string

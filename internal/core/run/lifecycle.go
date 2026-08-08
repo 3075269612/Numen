@@ -125,10 +125,6 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 	cancelled := s.requests[r.RunID]
 	s.mu.Unlock()
 
-	r.Status = StatusRunning
-	r.StartedAt = s.Now()
-	_ = s.Runs.Update(r)
-
 	go func() {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
@@ -145,6 +141,20 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 			}
 		}
 	}()
+
+	r.Status = StatusRunning
+	r.StartedAt = s.Now()
+	updated, uerr := s.Runs.UpdateIfNotTerminal(r)
+	if uerr != nil {
+		log.Printf("run update failed runId=%s error=%s", r.RunID, uerr)
+		return
+	}
+	if !updated {
+		if cur, gerr := s.Runs.Get(r.RunID); gerr == nil && cur.Status == StatusCancelled {
+			_ = s.trace(cur, EventRunFailed, map[string]any{"status": string(cur.Status)})
+		}
+		return
+	}
 
 	if err := s.trace(r, EventToolCallReceived, map[string]any{"count": len(r.ToolCalls)}); err != nil {
 		log.Printf("trace write failed runId=%s sessionId=%s error=%s", r.RunID, r.SessionID, err)

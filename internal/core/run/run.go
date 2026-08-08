@@ -138,4 +138,5 @@ type RunStore interface {
 	List() ([]Run, error)
 	ListBySession(SessionID) ([]Run, error)
 	Update(Run) error
+	UpdateIfNotTerminal(Run) (bool, error)
 }

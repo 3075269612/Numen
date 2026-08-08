@@ -72,6 +72,20 @@ func (s *RunStore) Update(r run.Run) error {
 	return nil
 }
 
+func (s *RunStore) UpdateIfNotTerminal(r run.Run) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.runs[r.RunID]
+	if !ok {
+		return false, ErrNotFound
+	}
+	if cur.Status.IsTerminal() {
+		return false, nil
+	}
+	s.runs[r.RunID] = r
+	return true, nil
+}
+
 // TraceStore is the in-memory trace persistence.
 type TraceStore struct {
 	mu        sync.RWMutex

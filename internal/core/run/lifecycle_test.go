@@ -126,6 +126,7 @@ func TestCrossProcessCancel(t *testing.T) {
 	if done.Result.Kind != "cancelled" {
 		t.Fatalf("unexpected result: %+v", done.Result)
 	}
+	waitTraceEvent(t, st.Traces, string(r.RunID), run.EventRunFailed)
 }
 
 func TestRecoverMarksNonTerminalRunsFailed(t *testing.T) {

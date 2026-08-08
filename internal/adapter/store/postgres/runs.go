@@ -94,6 +94,30 @@ func (s *RunStore) Update(r run.Run) error {
 	return nil
 }
 
+func (s *RunStore) UpdateIfNotTerminal(r run.Run) (bool, error) {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return false, err
+	}
+	tag, err := s.pool.Exec(context.Background(),
+		`UPDATE runs SET session_id=$1, user_id=$2, status=$3, stage=$4, created_at=$5,
+		        started_at=$6, ended_at=$7, data=$8
+		 WHERE run_id=$9 AND status NOT IN
+		       ('succeeded','failed','cancelled','timed_out','interrupted','budget_exceeded')`,
+		r.SessionID, r.UserID, r.Status, r.Stage, r.CreatedAt,
+		nullableTime(r.StartedAt), nullableTime(r.EndedAt), data, r.RunID)
+	if err != nil {
+		if isUniqueViolation(err, "runs_active_session_unique") {
+			return false, ErrActiveRunConflict
+		}
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	return true, nil
+}
+
 func scanRuns(rows pgx.Rows) ([]run.Run, error) {
 	out := make([]run.Run, 0)
 	for rows.Next() {
