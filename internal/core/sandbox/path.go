@@ -32,21 +32,9 @@ func Resolve(baseDir, p string) (string, error) {
 			if aerr != nil {
 				return "", fmt.Errorf("%w: path resolve failed", ErrEscape)
 			}
-			realAncestor := realBase
-			if filepath.Clean(ancestor) != filepath.Clean(baseDir) {
-				fi, lerr := os.Lstat(ancestor)
-				if lerr != nil {
-					return "", fmt.Errorf("%w: ancestor stat failed: %v", ErrEscape, lerr)
-				}
-				if fi.Mode()&os.ModeSymlink != 0 {
-					resolved, rerr := filepath.EvalSymlinks(ancestor)
-					if rerr != nil {
-						return "", fmt.Errorf("%w: ancestor symlink resolve failed: %v", ErrEscape, rerr)
-					}
-					realAncestor = resolved
-				} else {
-					realAncestor = filepath.Clean(ancestor)
-				}
+			realAncestor, rerr := filepath.EvalSymlinks(ancestor)
+			if rerr != nil {
+				return "", fmt.Errorf("%w: ancestor resolve failed: %v", ErrEscape, rerr)
 			}
 			if !Within(realBase, realAncestor) {
 				return "", fmt.Errorf("%w: symlink/junction target outside baseDir", ErrEscape)

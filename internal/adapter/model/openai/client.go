@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -165,7 +166,8 @@ func (c *Client) do(ctx context.Context, body []byte) (*http.Response, error) {
 	}
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+		var netErr net.Error
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
 			msg := err.Error()
 			if ctx.Err() != nil {
 				msg = ctx.Err().Error()
