@@ -1,0 +1,13 @@
+{
+  "provider": "openai",
+  "baseURL": "https://api.example.com/v1",
+  "embeddingModel": "text-embedding-3-small",
+  "rerankModel": "rerank-model",
+  "apiKeyEnv": "SEMANTIC_API_KEY",
+  "timeout": "30s",
+  "minSimilarity": 0.6,
+  "nearThreshold": 0.97,
+  "topK": 10,
+  "candidateLimit": 50,
+  "rerankCandidateLimit": 30
+}

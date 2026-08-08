@@ -10,8 +10,6 @@ data/
 .numen-data/
 .quickstart/
 .quickstart-*/
-model.json
-semantic.json
 *.log
 .DS_Store
 Thumbs.db
@@ -19,3 +17,20 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# Local credentials and secrets
+model.json
+semantic.json
+*.local.json
+.env
+.env.*
+!.env.example
+
+# Coverage and profiling output
+coverage.out
+*.prof
+
+# Local acceptance scratch notes
+approval_auto.md
+approval_manual.md
+im_auto.md

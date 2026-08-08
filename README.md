@@ -1,8 +1,44 @@
 # Numen
 
+[![Go Version](https://img.shields.io/badge/Go-1.22+-blue)](https://go.dev/dl/)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
 Numen 是使用 Go 编写的通用 Agent Harness 后端，提供可重复、受控的 Agent 执行环境：
 运行上下文、取消与超时、文件沙箱、工具失败隔离、人工审批，以及无数据库的内存/文件
 存储降级。本仓库不含外部人事业务功能。
+
+## 功能特性
+
+- 多入口运行：CLI、REST/SSE、浏览器 Web UI 与本地 IM 网关共享同一套 Agent 运行时。
+- 可观测闭环：类型化 trace、工具执行记录、评测报告与运维页面。
+- 安全边界：文件沙箱、风险分级、人工审批、治理白名单与跨入口身份一致。
+- 长期记忆：关键词与语义检索、融合排序、去重与来源追踪。
+- 技能生命周期：草稿、启用、补丁、归档、固定与后台复盘。
+- 可替换存储：内存、文件与 PostgreSQL 共享持久化三种模式。
+- 可扩展工具：内置工具、外部 MCP stdio 服务、文档与多模态附件。
+
+## 快速开始
+
+```text
+go build ./cmd/numen
+go test ./...
+
+./numen chat --session s1 --user u1 --message "你好"
+./numen serve --addr 127.0.0.1:8787 --webui-config testdata/webui.json --reports-dir testdata/reports
+```
+
+浏览器入口使用 `testdata/webui.json` 中的本地访问令牌登录；真实模型与语义服务配置分别参考
+`model.json.example` 与 `semantic.json.example`，密钥通过环境变量注入，避免提交到仓库。
+
+## 仓库结构
+
+| 路径 | 说明 |
+|------|------|
+| `cmd/numen` | CLI、HTTP、Web UI、IM 与应用装配入口 |
+| `internal/core` | 领域模型、运行时契约与安全/治理核心 |
+| `internal/adapter` | 存储、模型、工具、HTTP、WebUI、IM 等适配层 |
+| `testdata` | 治理、WebUI、评测、文档与 MCP 测试夹具 |
+| `.github/workflows` | GitHub Actions CI |
 
 ## Build
 
@@ -108,11 +144,11 @@ user/session/run 三层启用列表配置文件。
 工具调用闭环。需要接入真实模型时使用 OpenAI-compatible 服务：
 
 ```text
-numen chat --session s1 --user u1 --message "请计算 1+2" --model openai --model-config model.json
-numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json
+numen chat --session s1 --user u1 --message "请计算 1+2" --model openai --model-config model.json.example
+numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json.example
 ```
 
-`model.json` 示例：
+`model.json.example` 示例：
 
 ```json
 {
@@ -127,7 +163,7 @@ numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json
 ```
 
 `apiKeyEnv` 优先于 `apiKey`；两者都为空时允许匿名请求（本地 Ollama 等场景）。
-视觉模型使用同构 OpenAI-compatible 配置，例如 `Numen/vision.json`；图片附件通过 CLI `--attach` 或 REST multipart 在当轮随请求发送。
+视觉模型使用同构 OpenAI-compatible 配置，例如 `Numen/vision.json`（通过 `VISION_API_KEY` 环境变量注入密钥）；图片附件通过 CLI `--attach` 或 REST multipart 在当轮随请求发送。
 模型调用失败或超时以结构化 failed 终态结束，不自动重试，也不会破坏会话历史。
 每次模型调用的 token、首字延迟与总延迟会进入 run 结果与 SSE done 事件。
 
@@ -153,7 +189,7 @@ numen automation apply --source-trace <traceId> --user u1 --session s1 --role as
 
 ## Semantic Memory
 
-Long-term memory defaults to keyword recall and exact-text dedupe. With `semantic.json` configured, Numen enables semantic recall, fused ranking, optional rerank, and semantic dedupe:
+Long-term memory defaults to keyword recall and exact-text dedupe. With `semantic.json.example` configured, Numen enables semantic recall, fused ranking, optional rerank, and semantic dedupe:
 
 ```json
 {
@@ -169,10 +205,10 @@ Long-term memory defaults to keyword recall and exact-text dedupe. With `semanti
 ```
 
 ```text
-numen memory write --user u1 --role default --category PREFERENCE --content "..." --semantic-config semantic.json
-numen memory search --user u1 --role default --query "..." --semantic-config semantic.json
-numen chat --session s1 --user u1 --message "..." --model openai --model-config model.json --semantic-config semantic.json
-numen serve --addr 127.0.0.1:8787 --semantic-config semantic.json
+numen memory write --user u1 --role default --category PREFERENCE --content "..." --semantic-config semantic.json.example
+numen memory search --user u1 --role default --query "..." --semantic-config semantic.json.example
+numen chat --session s1 --user u1 --message "..." --model openai --model-config model.json.example --semantic-config semantic.json.example
+numen serve --addr 127.0.0.1:8787 --semantic-config semantic.json.example
 ```
 
 When the semantic service is missing, invalid, timing out, or rejected by auth, Numen degrades automatically: recall falls back to keywords, dedupe falls back to exact matching, and rerank falls back to fused order. The main flow is never blocked and fallback reasons are written to trace. Near-duplicate writes update the existing fact and keep the original memory id; exact duplicates only strengthen confidence and append the source.
@@ -367,3 +403,9 @@ numen traces all
   工具调用达到门槛、模型轮数达到门槛或显式信号命中时执行，复盘产生的技能默认进入草稿/禁用状态。
 - 附件仅当轮随请求发送，不持久化附件本体；历史消息只保留附件元数据（id/kind/ref/sizeBytes/mimeType），重启与 `run resume` 不恢复附件本体。
 - 本仓库不包含外部人事业务场景。
+
+## 贡献与许可证
+
+欢迎提交 issue 与 pull request。开发、分支与提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告流程见 [SECURITY.md](SECURITY.md)，社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+
+Numen 使用 [MIT License](LICENSE)。
