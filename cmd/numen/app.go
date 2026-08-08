@@ -33,6 +33,7 @@ import (
 	sessionmemory "numen/internal/adapter/session/memory"
 	reviewadapter "numen/internal/adapter/skill/review"
 	"numen/internal/adapter/store"
+	storepostgres "numen/internal/adapter/store/postgres"
 	"numen/internal/adapter/tool/builtin"
 	"numen/internal/adapter/tool/dispatcher"
 	enablementtool "numen/internal/adapter/tool/enablement"
@@ -58,6 +59,7 @@ import (
 type appConfig struct {
 	StoreMode          string
 	DataDir            string
+	DBURL              string
 	Policy             sandbox.Policy
 	Governance         governance.GovernanceConfig
 	EnablementFile     string
@@ -83,7 +85,6 @@ type app struct {
 	artifacts     artifact.Store
 	enablement    *tool.Enablement
 	memoryStore   *memorytool.Store
-	skills        *skillstool.Manager
 	sessions      corectx.SessionStore
 	checkpoints   corectx.ContextCheckpointStore
 	memories      memory.MemoryStore
@@ -103,12 +104,17 @@ type app struct {
 	model         string
 }
 
-func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
+func defaultAppConfig(mode, dataDir string, policy sandbox.Policy, dbURLs ...string) appConfig {
 	gc := governance.DefaultConfig(dataDir)
 	gc.Sandbox = policy
+	dbURL := os.Getenv("NUMEN_DB_URL")
+	if len(dbURLs) > 0 && dbURLs[0] != "" {
+		dbURL = dbURLs[0]
+	}
 	return appConfig{
 		StoreMode:      mode,
 		DataDir:        dataDir,
+		DBURL:          dbURL,
 		Policy:         policy,
 		Governance:     gc,
 		MemoryFile:     filepath.Join(dataDir, "memory.json"),
@@ -121,10 +127,11 @@ func defaultAppConfig(mode, dataDir string, policy sandbox.Policy) appConfig {
 }
 
 func buildApp(cfg appConfig) (*app, error) {
-	st, err := store.New(cfg.StoreMode, cfg.DataDir)
+	st, err := store.New(cfg.StoreMode, cfg.DataDir, store.WithDBURL(cfg.DBURL))
 	if err != nil {
 		return nil, err
 	}
+	shared := cfg.StoreMode == "shared"
 	_ = st.Traces.Append(run.Trace{
 		TraceID: run.NewTraceID(),
 		Kind:    "governance",
@@ -148,11 +155,21 @@ func buildApp(cfg appConfig) (*app, error) {
 	})
 
 	mem := memorytool.NewStore(cfg.MemoryFile)
-	skills := &skillstool.Manager{Root: cfg.SkillsRoot, RegistryPath: cfg.SkillsRegistry}
-	skills.Traces = st.Traces
-	skills.Now = time.Now
+	var skillsStore skill.SkillStore
+	var legacySkills *skillstool.Manager
+	if shared {
+		skillsStore = storepostgres.NewSkillStore(st.Pool, st.Traces)
+	} else {
+		mgr := &skillstool.Manager{Root: cfg.SkillsRoot, RegistryPath: cfg.SkillsRegistry}
+		mgr.Traces = st.Traces
+		mgr.Now = time.Now
+		skillsStore = mgr
+		legacySkills = mgr
+	}
 	var reviews skill.ReviewStore
-	if cfg.StoreMode == "file" {
+	if shared {
+		reviews = storepostgres.NewReviewStore(st.Pool)
+	} else if cfg.StoreMode == "file" {
 		reviews = reviewadapter.NewFileReviewStore(cfg.DataDir)
 	} else {
 		reviews = reviewadapter.NewMemoryReviewStore()
@@ -171,7 +188,11 @@ func buildApp(cfg appConfig) (*app, error) {
 	var sessions corectx.SessionStore
 	var checkpoints corectx.ContextCheckpointStore
 	var memories memory.MemoryStore
-	if cfg.StoreMode == "file" {
+	if shared {
+		sessions = storepostgres.NewSessionStore(st.Pool)
+		checkpoints = defaultcompress.NewMemoryCheckpointStore()
+		memories = storepostgres.NewMemoryStore(st.Pool, st.Traces)
+	} else if cfg.StoreMode == "file" {
 		sf, err := sessionfile.New(cfg.DataDir)
 		if err != nil {
 			return nil, err
@@ -212,8 +233,17 @@ func buildApp(cfg appConfig) (*app, error) {
 			embedder = client
 			reranker = client
 			semanticCfg = sc
-			skills.Embedder = client
-			if cfg.StoreMode == "file" {
+			if ss, ok := skillsStore.(*storepostgres.SkillStore); ok {
+				ss.Embedder = client
+			}
+			if mgr, ok := skillsStore.(*skillstool.Manager); ok {
+				mgr.Embedder = client
+			}
+			if shared {
+				idx := storepostgres.NewSemanticIndexStore(st.Pool)
+				idx.Embedder = client
+				semanticIdx = idx
+			} else if cfg.StoreMode == "file" {
 				idx := semanticindex.New(cfg.DataDir)
 				idx.Embedder = client
 				semanticIdx = idx
@@ -264,9 +294,9 @@ func buildApp(cfg appConfig) (*app, error) {
 		&webtool.FetchToolHandler{},
 		&memorytool.CoreMemoryWriteToolHandler{Store: memories, Traces: st.Traces, RoleID: "default"},
 		&memorytool.CoreMemoryRecallToolHandler{Store: memories, Search: hybrid, Traces: st.Traces, RoleID: "default", Legacy: mem},
-		&skillstool.CoreSkillsListToolHandler{Store: skills},
-		&skillstool.CoreSkillViewToolHandler{Store: skills},
-		&skillstool.CoreSkillManageToolHandler{Store: skills, Legacy: skills},
+		&skillstool.CoreSkillsListToolHandler{Store: skillsStore},
+		&skillstool.CoreSkillViewToolHandler{Store: skillsStore},
+		&skillstool.CoreSkillManageToolHandler{Store: skillsStore, Legacy: legacySkills},
 	}
 	for _, h := range handlers {
 		if err := reg.Register(h); err != nil {
@@ -357,7 +387,7 @@ func buildApp(cfg appConfig) (*app, error) {
 	d.Audit = &governance.AuditGate{Traces: st.Traces}
 
 	svc := run.NewService(st.Runs, st.Traces, st.Approvals, d)
-	applier := reviewadapter.New(memories, skills)
+	applier := reviewadapter.New(memories, skillsStore)
 	applier.MemoryPolicy = memPolicy
 	applier.SkillPolicy = skillPolicy
 	applier.SourceValidator = &skill.SourceTraceValidator{Traces: st.Traces}
@@ -408,13 +438,12 @@ func buildApp(cfg appConfig) (*app, error) {
 		artifacts:     artifacts,
 		enablement:    enablement,
 		memoryStore:   mem,
-		skills:        skills,
 		sessions:      sessions,
 		checkpoints:   checkpoints,
 		memories:      memories,
 		hybridSearch:  hybrid,
 		memoryWriter:  memoryWriter,
-		skillsStore:   skills,
+		skillsStore:   skillsStore,
 		reviews:       reviews,
 		promptBuilder: promptBuilder,
 		compressor:    compressor,
@@ -518,6 +547,9 @@ func registerMcpServers(ctx context.Context, reg *tool.Registry, traces run.Trac
 
 func (a *app) Close() error {
 	var errs []error
+	if a.stores != nil && a.stores.Pool != nil {
+		a.stores.Pool.Close()
+	}
 	for _, closer := range a.mcpClosers {
 		if err := closer.Close(); err != nil {
 			errs = append(errs, err)

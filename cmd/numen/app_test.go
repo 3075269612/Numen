@@ -118,6 +118,22 @@ func TestNewModelClientDeterministic(t *testing.T) {
 	}
 }
 
+func TestBuildAppSharedRequiresDBURL(t *testing.T) {
+	cfg := defaultAppConfig("shared", t.TempDir(), sandbox.DefaultPolicy("."))
+	cfg.DBURL = ""
+	if _, err := buildApp(cfg); err == nil {
+		t.Fatal("expected shared mode to reject missing db-url")
+	}
+}
+
+func TestBuildAppSharedRejectsInvalidDSN(t *testing.T) {
+	cfg := defaultAppConfig("shared", t.TempDir(), sandbox.DefaultPolicy("."))
+	cfg.DBURL = "postgres://%zz"
+	if _, err := buildApp(cfg); err == nil {
+		t.Fatal("expected shared mode to reject invalid db-url")
+	}
+}
+
 func TestNewModelClientOpenAIRequiresConfig(t *testing.T) {
 	if _, err := newModelClient("openai", ""); err == nil {
 		t.Fatal("expected missing config error")

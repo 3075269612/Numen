@@ -126,7 +126,8 @@ func chatCmd(args []string) error {
 	enableToolsJSON := fs.String("enable-tools", "", "run-level enabled tool names (json array)")
 	maxModelCalls := fs.Int("max-model-calls", 0, "max model calls per run")
 	maxToolCalls := fs.Int("max-tool-calls", 0, "max tool calls per run")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	governancePath := fs.String("governance", "", "governance config json")
 	model := fs.String("model", modelName, "model provider (deterministic|openai)")
@@ -148,7 +149,7 @@ func chatCmd(args []string) error {
 			return fmt.Errorf("invalid --enable-tools json: %w", err)
 		}
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 	cfg.Model = *model
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
@@ -217,7 +218,8 @@ func runStart(args []string) error {
 	toolsJSON := fs.String("tools", "[]", "tools json")
 	enableToolsJSON := fs.String("enable-tools", "", "run-level enabled tool names (json array)")
 	async := fs.Bool("async", false, "return immediately without waiting")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	governancePath := fs.String("governance", "", "governance config json")
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
@@ -257,7 +259,7 @@ func runStart(args []string) error {
 			return fmt.Errorf("invalid --enable-tools json: %w", err)
 		}
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(*baseDir))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(*baseDir), *dbURL)
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
@@ -293,7 +295,8 @@ func runStart(args []string) error {
 
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("run status", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args)
 	if err := fs.Parse(flags); err != nil {
@@ -306,7 +309,7 @@ func runStatus(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -317,7 +320,8 @@ func runStatus(args []string) error {
 
 func runCancel(args []string) error {
 	fs := flag.NewFlagSet("run cancel", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args)
 	if err := fs.Parse(flags); err != nil {
@@ -330,7 +334,7 @@ func runCancel(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -341,7 +345,8 @@ func runCancel(args []string) error {
 
 func runInterrupt(args []string) error {
 	fs := flag.NewFlagSet("run interrupt", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args)
 	if err := fs.Parse(flags); err != nil {
@@ -354,7 +359,7 @@ func runInterrupt(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -365,7 +370,8 @@ func runInterrupt(args []string) error {
 func runResume(args []string) error {
 	fs := flag.NewFlagSet("run resume", flag.ContinueOnError)
 	instructions := fs.String("instructions", "", "temporary instructions for resumed run")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args)
 	if err := fs.Parse(flags); err != nil {
@@ -378,7 +384,7 @@ func runResume(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -388,7 +394,8 @@ func runResume(args []string) error {
 
 func runTraces(args []string) error {
 	fs := flag.NewFlagSet("run traces", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	page := fs.Int("page", 1, "page number")
 	pageSize := fs.Int("page-size", 100, "page size (max 500)")
@@ -403,7 +410,7 @@ func runTraces(args []string) error {
 	if id == "" {
 		return fmt.Errorf("runId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -416,16 +423,17 @@ func approvalCmd(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("approval subcommand required: list|approve|reject")
 	}
-	flags, pos := splitArgs(args)
+	flags, pos := splitArgs(args[1:])
 	fs := flag.NewFlagSet("approval", flag.ContinueOnError)
 	status := fs.String("status", "", "filter status")
 	by := fs.String("by", "", "decider user id")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -456,7 +464,8 @@ func traceCmd(args []string) error {
 		return fmt.Errorf("usage: numen trace get <traceId>")
 	}
 	fs := flag.NewFlagSet("trace get", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
@@ -469,7 +478,7 @@ func traceCmd(args []string) error {
 	if id == "" {
 		return fmt.Errorf("traceId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -494,7 +503,8 @@ func tracesCmd(args []string) error {
 
 func tracesSession(args []string) error {
 	fs := flag.NewFlagSet("traces session", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	page := fs.Int("page", 1, "page number")
 	pageSize := fs.Int("page-size", 100, "page size (max 500)")
@@ -505,7 +515,7 @@ func tracesSession(args []string) error {
 	if len(pos) == 0 {
 		return fmt.Errorf("sessionId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -515,14 +525,15 @@ func tracesSession(args []string) error {
 
 func tracesAll(args []string) error {
 	fs := flag.NewFlagSet("traces all", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	page := fs.Int("page", 1, "page number")
 	pageSize := fs.Int("page-size", 100, "page size (max 500)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -550,13 +561,14 @@ func toolsList(args []string) error {
 	session := fs.String("session", "", "session id")
 	run := fs.String("run", "", "run id")
 	enablement := fs.String("enablement", "", "enablement config file")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	mcpConfig := fs.String("mcp-config", "", "mcp config json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 	cfg.EnablementFile = *enablement
 	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
 		return err
@@ -578,12 +590,13 @@ func toolsExecutions(args []string) error {
 	callID := fs.String("call", "", "call id")
 	page := fs.Int("page", 1, "page number")
 	pageSize := fs.Int("page-size", 100, "page size (max 500)")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -597,7 +610,8 @@ func artifactCmd(args []string) error {
 		return fmt.Errorf("usage: numen artifact get <artifactId>")
 	}
 	fs := flag.NewFlagSet("artifact get", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
@@ -610,7 +624,7 @@ func artifactCmd(args []string) error {
 	if id == "" {
 		return fmt.Errorf("artifactId required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -623,7 +637,8 @@ func serveCmd(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:8787", "listen address")
 	baseDir := fs.String("base-dir", ".", "workspace base dir")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	governancePath := fs.String("governance", "", "governance config json")
 	enablement := fs.String("enablement", "", "enablement config file")
@@ -655,7 +670,7 @@ func serveCmd(args []string) error {
 	if err := policy.Validate(); err != nil {
 		return err
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, policy)
+	cfg := defaultAppConfig(*storeMode, *dataDir, policy, *dbURL)
 	cfg.EnablementFile = *enablement
 	cfg.AllowOverwrite = *allowOverwrite
 	cfg.ReviewEnabled = *reviewEnabled
@@ -680,6 +695,11 @@ func serveCmd(args []string) error {
 	a, err := buildApp(cfg)
 	if err != nil {
 		return err
+	}
+	if a.stores.Mode == "shared" {
+		if err := a.svc.Recover(); err != nil {
+			return err
+		}
 	}
 	if err := a.runtime.Recover(); err != nil {
 		return err
@@ -723,7 +743,8 @@ func rolesCmd(args []string) error {
 	user := fs.String("user", "", "user id")
 	role := fs.String("role", "", "role id")
 	file := fs.String("file", "", "role card json file")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, _ := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
@@ -732,7 +753,7 @@ func rolesCmd(args []string) error {
 	if *user == "" {
 		return fmt.Errorf("--user required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -774,7 +795,8 @@ func stylesCmd(args []string) error {
 	user := fs.String("user", "", "user id")
 	style := fs.String("style", "", "style id")
 	file := fs.String("file", "", "style json file")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	flags, _ := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
@@ -783,7 +805,7 @@ func stylesCmd(args []string) error {
 	if *user == "" {
 		return fmt.Errorf("--user required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -824,7 +846,8 @@ func sessionsCmd(args []string) error {
 	switch args[0] {
 	case "show":
 		fs := flag.NewFlagSet("sessions show", flag.ContinueOnError)
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		flags, pos := splitArgs(args[1:])
 		if err := fs.Parse(flags); err != nil {
@@ -833,7 +856,7 @@ func sessionsCmd(args []string) error {
 		if len(pos) == 0 {
 			return fmt.Errorf("sessionId required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -841,7 +864,8 @@ func sessionsCmd(args []string) error {
 		return nil
 	case "messages":
 		fs := flag.NewFlagSet("sessions messages", flag.ContinueOnError)
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		limit := fs.Int("limit", 0, "message limit")
 		flags, pos := splitArgs(args[1:])
@@ -851,7 +875,7 @@ func sessionsCmd(args []string) error {
 		if len(pos) == 0 {
 			return fmt.Errorf("sessionId required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -860,7 +884,8 @@ func sessionsCmd(args []string) error {
 	case "list":
 		fs := flag.NewFlagSet("sessions list", flag.ContinueOnError)
 		user := fs.String("user", "", "user id")
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -868,7 +893,7 @@ func sessionsCmd(args []string) error {
 		if *user == "" {
 			return fmt.Errorf("--user required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -890,7 +915,8 @@ func contextCmd(args []string) error {
 		user := fs.String("user", "", "user id (defaults to session owner)")
 		role := fs.String("role", "default", "role id")
 		instructions := fs.String("instructions", "", "temporary instructions")
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -898,7 +924,7 @@ func contextCmd(args []string) error {
 		if *session == "" {
 			return fmt.Errorf("--session required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -908,7 +934,8 @@ func contextCmd(args []string) error {
 		fs := flag.NewFlagSet("context compress", flag.ContinueOnError)
 		session := fs.String("session", "", "session id")
 		tokens := fs.Int("input-tokens", 100000, "input token usage")
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		model := fs.String("model", modelName, "model provider (deterministic|openai)")
 		modelConfig := fs.String("model-config", "", "model config file for openai")
@@ -918,7 +945,7 @@ func contextCmd(args []string) error {
 		if *session == "" {
 			return fmt.Errorf("--session required")
 		}
-		cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+		cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 		cfg.Model = *model
 		cfg.ModelConfigPath = *modelConfig
 		a, err := buildApp(cfg)
@@ -930,7 +957,8 @@ func contextCmd(args []string) error {
 	case "checkpoints":
 		fs := flag.NewFlagSet("context checkpoints", flag.ContinueOnError)
 		session := fs.String("session", "", "session id")
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -938,7 +966,7 @@ func contextCmd(args []string) error {
 		if *session == "" {
 			return fmt.Errorf("--session required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -946,7 +974,8 @@ func contextCmd(args []string) error {
 		return nil
 	case "checkpoint":
 		fs := flag.NewFlagSet("context checkpoint", flag.ContinueOnError)
-		storeMode := fs.String("store", "file", "memory|file")
+		storeMode := fs.String("store", "file", "memory|file|shared")
+		dbURL := addDBURLFlag(fs)
 		dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 		flags, pos := splitArgs(args[1:])
 		if err := fs.Parse(flags); err != nil {
@@ -955,7 +984,7 @@ func contextCmd(args []string) error {
 		if len(pos) == 0 {
 			return fmt.Errorf("checkpointId required")
 		}
-		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+		a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 		if err != nil {
 			return err
 		}
@@ -977,14 +1006,15 @@ func memoryCmd(args []string) error {
 	content := fs.String("content", "", "memory content")
 	query := fs.String("query", "", "search query")
 	limit := fs.Int("limit", 0, "search limit")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	flags, pos := splitArgs(args[1:])
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 	cfg.SemanticConfigPath = *semanticConfig
 	a, err := buildApp(cfg)
 	if err != nil {
@@ -1023,7 +1053,8 @@ func skillsCmd(args []string) error {
 		return fmt.Errorf("skills subcommand required: index|view|stats|similar|enable|patch|archive|pin|unpin")
 	}
 	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	sourceTrace := fs.String("source-trace", "", "source trace id for lifecycle operation")
@@ -1037,7 +1068,7 @@ func skillsCmd(args []string) error {
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 	cfg.SemanticConfigPath = *semanticConfig
 	a, err := buildApp(cfg)
 	if err != nil {
@@ -1120,7 +1151,8 @@ func reviewsCmd(args []string) error {
 	}
 	fs := flag.NewFlagSet("reviews list", flag.ContinueOnError)
 	runID := fs.String("run", "", "run id")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -1128,7 +1160,7 @@ func reviewsCmd(args []string) error {
 	if *runID == "" {
 		return fmt.Errorf("--run required")
 	}
-	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy(".")))
+	a, err := buildApp(defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL))
 	if err != nil {
 		return err
 	}
@@ -1159,6 +1191,10 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+func addDBURLFlag(fs *flag.FlagSet) *string {
+	return fs.String("db-url", "", "postgres DSN for shared store")
 }
 
 func loadGovernanceConfig(path, baseDir string) (governance.GovernanceConfig, error) {

@@ -17,7 +17,8 @@ func automationCmd(args []string) error {
 	role := fs.String("role", "default", "role id")
 	memoryWrites := fs.String("memory-writes", "[]", "memory writes json array")
 	skillWrites := fs.String("skill-writes", "[]", "skill writes json array")
-	storeMode := fs.String("store", "file", "memory|file")
+	storeMode := fs.String("store", "file", "memory|file|shared")
+	dbURL := addDBURLFlag(fs)
 	dataDir := fs.String("data-dir", ".numen-data", "data dir for file store")
 	governancePath := fs.String("governance", "", "governance config json")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -26,7 +27,7 @@ func automationCmd(args []string) error {
 	if *sourceTrace == "" || *user == "" || *session == "" {
 		return flag.ErrHelp
 	}
-	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."))
+	cfg := defaultAppConfig(*storeMode, *dataDir, sandbox.DefaultPolicy("."), *dbURL)
 	if *governancePath != "" {
 		gc, err := loadGovernanceConfig(*governancePath, ".")
 		if err != nil {

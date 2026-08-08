@@ -1,10 +1,12 @@
 package store
 
 import (
+	"context"
 	"fmt"
 
 	"numen/internal/adapter/store/file"
 	"numen/internal/adapter/store/memory"
+	"numen/internal/adapter/store/postgres"
 	"numen/internal/core/approval"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
@@ -17,10 +19,27 @@ type Stores struct {
 	Approvals  approval.Store
 	Executions tool.ToolExecutionStore
 	Mode       string
+	Pool       *postgres.Pool
 }
 
-// New builds memory or file storage; no database is ever required.
-func New(mode, dataDir string) (*Stores, error) {
+// Option configures storage construction.
+type Option func(*options)
+
+type options struct {
+	dbURL string
+}
+
+// WithDBURL sets the PostgreSQL DSN for shared storage.
+func WithDBURL(dbURL string) Option {
+	return func(o *options) { o.dbURL = dbURL }
+}
+
+// New builds memory, file, or shared storage.
+func New(mode, dataDir string, opts ...Option) (*Stores, error) {
+	o := options{}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	switch mode {
 	case "", "memory":
 		m := memory.New()
@@ -34,6 +53,22 @@ func New(mode, dataDir string) (*Stores, error) {
 			return nil, err
 		}
 		return &Stores{Runs: f.Runs, Traces: f.Traces, Approvals: f.Approvals, Executions: f.Executions, Mode: "file"}, nil
+	case "shared":
+		if o.dbURL == "" {
+			return nil, fmt.Errorf("db-url is required for shared store")
+		}
+		p, err := postgres.NewShared(context.Background(), o.dbURL)
+		if err != nil {
+			return nil, err
+		}
+		return &Stores{
+			Runs:       p.Runs,
+			Traces:     p.Traces,
+			Approvals:  p.Approvals,
+			Executions: p.Executions,
+			Mode:       "shared",
+			Pool:       p.Pool,
+		}, nil
 	default:
 		return nil, fmt.Errorf("unknown store mode %q", mode)
 	}

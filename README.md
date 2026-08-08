@@ -22,7 +22,7 @@ CLI 默认使用文件存储（`.numen-data/`），一次命令即一次进程�
 
 ```text
 numen chat --session s1 --user u1 --message "你好" [--instructions "<text>"] [--max-model-calls 30] [--max-tool-calls 100]
-numen run start --session s1 --user u1 [--timeout 5m] [--tool-timeout 30s] [--tools '<json>'] [--async] [--review-enabled true|false] [--store memory|file] [--data-dir <dir>] [--base-dir <dir>]
+numen run start --session s1 --user u1 [--timeout 5m] [--tool-timeout 30s] [--tools '<json>'] [--async] [--review-enabled true|false] [--store memory|file|shared] [--data-dir <dir>] [--db-url <postgresql://DSN>] [--base-dir <dir>]
 numen run status <runId>
 numen run interrupt <runId>
 numen run cancel <runId>
@@ -192,7 +192,7 @@ Reports include 12+1 metrics, the seven-layer completeness matrix, version/confi
 ## HTTP Service
 
 ```text
-numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file] [--data-dir <dir>] [--max-read-bytes 10485760] [--max-write-bytes 10485760] [--allowed-encodings UTF-8] [--write-formats txt,md,csv,json]
+numen serve --addr 127.0.0.1:8787 --base-dir <workspace> [--store memory|file|shared] [--data-dir <dir>] [--db-url <postgresql://DSN>] [--max-read-bytes 10485760] [--max-write-bytes 10485760] [--allowed-encodings UTF-8] [--write-formats txt,md,csv,json]
 ```
 
 默认仅绑定 `127.0.0.1`。
@@ -317,7 +317,9 @@ numen traces all
 
 - `memory`：进程内存储，当前进程完整可用。
 - `file`：JSON 文件存储，跨进程/重启可恢复。
-- 无数据库依赖；PostgreSQL 仅接口预留。
+- `shared`：PostgreSQL 共享存储，多实例共享同一会话、运行、trace、工具执行、记忆与语义索引、技能/复盘与审批状态；使用 `--store shared --db-url <postgresql://DSN>` 或 `NUMEN_DB_URL` 激活。
+- 共享模式启动时校验连接与 schema，失败即拒绝启动；运行中存储错误让操作失败关闭，不静默切换到本地文件。
+- 共享模式覆盖会话/消息、运行、trace、工具执行记录、记忆与语义索引、技能/复盘、审批；artifact、角色/风格、上下文 checkpoint、IM 绑定/消息与 webui token 保持本地。
 
 ## Context & Memory
 
