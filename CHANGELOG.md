@@ -11,6 +11,8 @@ All notable changes to Numen are documented in this file.
 - Cross-entry identity and approval parity for CLI, REST, browser, and IM.
 - Replaceable shared persistence backed by PostgreSQL, including sessions, runs, traces, approvals, tool executions, memory, semantic index, skills, and reviews.
 - Shared-mode startup rejection, runtime failure propagation, and restart recovery.
+- Official Dockerfile, docker-compose shared-persistence demo, Makefile, `.dockerignore`, and `.env.example`.
+- Docker deployment guide under `docs/docker.md`.
 
 ### Changed
 

@@ -1,0 +1,50 @@
+name: numen
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-numen}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-numen}
+      POSTGRES_DB: ${POSTGRES_DB:-numen}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - numen-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-numen} -d ${POSTGRES_DB:-numen}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  numen:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NUMEN_DB_URL: ${NUMEN_DB_URL:-postgres://${POSTGRES_USER:-numen}:${POSTGRES_PASSWORD:-numen}@postgres:5432/${POSTGRES_DB:-numen}?sslmode=disable}
+    ports:
+      - "${NUMEN_PORT:-8787}:8787"
+    volumes:
+      - numen-reports:/app/reports
+    command:
+      - serve
+      - --store
+      - shared
+      - --addr
+      - 0.0.0.0:8787
+      - --webui-config
+      - /app/testdata/webui.json
+      - --reports-dir
+      - /app/reports
+      - --review-enabled=false
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/v1/version"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  numen-pgdata:
+  numen-reports:

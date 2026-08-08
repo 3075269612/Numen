@@ -37,3 +37,15 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t numen:ci .
+
+      - name: Validate compose
+        run: docker compose config --quiet

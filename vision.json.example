@@ -1,0 +1,9 @@
+{
+  "provider": "openai",
+  "baseURL": "https://api.siliconflow.cn/v1",
+  "model": "Qwen/Qwen3-VL-32B-Instruct",
+  "apiKeyEnv": "VISION_API_KEY",
+  "timeout": "60s",
+  "maxTokens": 512,
+  "temperature": 0
+}

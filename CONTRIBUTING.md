@@ -10,6 +10,7 @@ Numen is written in Go and has no build-time code generation. You need Go 1.22 o
 go build ./cmd/numen
 go test ./...
 go vet ./...
+make docker-build
 ```
 
 The test suite is offline by default. PostgreSQL-backed shared persistence tests use a mock driver and do not require a running database.
@@ -25,5 +26,6 @@ The test suite is offline by default. PostgreSQL-backed shared persistence tests
 
 1. Run `go test ./...` and `go vet ./...`.
 2. Run `go build ./cmd/numen`.
-3. Make sure no local credentials or machine-specific paths are added.
-4. Open a pull request and describe the change and any acceptance criteria.
+3. Run `make docker-build` when Docker is available.
+4. Make sure no local credentials or machine-specific paths are added.
+5. Open a pull request and describe the change and any acceptance criteria.

@@ -21,6 +21,7 @@ Thumbs.db
 # Local credentials and secrets
 model.json
 semantic.json
+vision.json
 *.local.json
 .env
 .env.*
@@ -34,3 +35,11 @@ coverage.out
 approval_auto.md
 approval_manual.md
 im_auto.md
+approval-out.md
+recover-out.md
+*.out.md
+
+# Local binaries and Docker overrides
+/numen
+/numen.exe~
+docker-compose.override.yml
