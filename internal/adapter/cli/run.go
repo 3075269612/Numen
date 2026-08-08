@@ -9,6 +9,7 @@ import (
 	"numen/internal/core/approval"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/entry"
 	"numen/internal/core/memory"
 	"numen/internal/core/persona"
 	"numen/internal/core/run"
@@ -21,6 +22,7 @@ type RunService interface {
 	Start(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, calls []tool.Call) (run.Run, error)
 	StartWithEnablement(ctx context.Context, session run.SessionID, user run.UserID, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (run.Run, error)
 	StartWithIdentity(ctx context.Context, session run.SessionID, user run.UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (run.Run, error)
+	StartWithIdentityEntry(ctx context.Context, session run.SessionID, user run.UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call, src entry.Source) (run.Run, error)
 	Status(id run.ID) (run.Run, error)
 	Cancel(id run.ID) (run.Run, error)
 	List() ([]run.Run, error)
@@ -91,7 +93,7 @@ func (a *App) StartWithToolsAndRole(ctx context.Context, session, user, role str
 			return ""
 		}
 	}
-	r, err := a.Runs.StartWithIdentity(ctx, run.SessionID(session), run.UserID(user), role, runTimeout, toolTimeout, enabledTools, calls)
+	r, err := a.Runs.StartWithIdentityEntry(ctx, run.SessionID(session), run.UserID(user), role, runTimeout, toolTimeout, enabledTools, calls, entry.SourceCLI)
 	if err != nil {
 		Failure("invalid", "START_FAILED", err.Error())
 		return ""

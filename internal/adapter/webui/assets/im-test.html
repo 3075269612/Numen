@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Numen IM Test</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="panel">
+      <h1>本地 IM 测试客户端</h1>
+      <label for="token">浏览器令牌</label>
+      <input id="token" value="tok-alice">
+      <label for="account">账号</label>
+      <input id="account" value="im-alice">
+      <button id="bind-start-btn" type="button">发起绑定</button>
+      <button id="bind-confirm-btn" type="button">扫描并确认</button>
+      <div id="bind-status">状态：未绑定</div>
+      <pre id="bind-info"></pre>
+    </section>
+    <section class="panel">
+      <form id="im-form">
+        <input id="im-message" placeholder="消息，支持 /session /role">
+        <button type="submit">发送</button>
+      </form>
+      <div id="im-log"></div>
+    </section>
+  </main>
+  <script src="/assets/im-test.js?v=6"></script>
+</body>
+</html>

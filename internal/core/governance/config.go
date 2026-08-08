@@ -44,6 +44,7 @@ type GovernanceConfig struct {
 	ApprovalEnabled      bool                               `json:"approvalEnabled"`
 	ApprovalTimeout      Duration                           `json:"approvalTimeout"`
 	Approvers            []string                           `json:"approvers"`
+	OperatorUsers        []string                           `json:"operatorUsers"`
 	PerUserRisk          map[string]tool.RiskLevel          `json:"perUserRisk,omitempty"`
 	PerSessionRisk       map[string]tool.RiskLevel          `json:"perSessionRisk,omitempty"`
 	PerRunRisk           map[string]tool.RiskLevel          `json:"perRunRisk,omitempty"`
@@ -61,6 +62,7 @@ func DefaultConfig(baseDir string) GovernanceConfig {
 		ApprovalEnabled:     false,
 		ApprovalTimeout:     Duration(5 * time.Minute),
 		Approvers:           []string{"admin"},
+		OperatorUsers:       []string{"admin"},
 		PerUserRisk:         map[string]tool.RiskLevel{},
 		PerSessionRisk:      map[string]tool.RiskLevel{},
 		PerRunRisk:          map[string]tool.RiskLevel{},
@@ -81,6 +83,11 @@ func (c GovernanceConfig) Validate() error {
 	}
 	if c.ApprovalEnabled && len(c.Approvers) == 0 {
 		return fmt.Errorf("approvers required when approval is enabled")
+	}
+	for _, user := range c.OperatorUsers {
+		if !ValidID(user) {
+			return fmt.Errorf("invalid operator user %q", user)
+		}
 	}
 	for _, level := range c.PerUserRisk {
 		if !tool.IsKnownRisk(level) {

@@ -29,3 +29,11 @@ func TestConfigRejectsBadSandbox(t *testing.T) {
 		t.Fatal("invalid sandbox policy accepted")
 	}
 }
+
+func TestConfigRejectsBadOperatorUser(t *testing.T) {
+	c := DefaultConfig(t.TempDir())
+	c.OperatorUsers = []string{"../admin"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("path-like operator user accepted")
+	}
+}

@@ -7,6 +7,7 @@ import (
 
 	sessionmemory "numen/internal/adapter/session/memory"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/entry"
 	"numen/internal/core/run"
 	"numen/internal/core/tool"
 )
@@ -24,6 +25,11 @@ func (f *fakeRunService) StartWithEnablement(_ context.Context, session run.Sess
 }
 
 func (f *fakeRunService) StartWithIdentity(_ context.Context, session run.SessionID, user run.UserID, role string, _ time.Duration, _ time.Duration, _ []string, _ []tool.Call) (run.Run, error) {
+	f.started = true
+	return run.Run{RunID: "run_1", SessionID: session, UserID: user, RoleID: role}, nil
+}
+
+func (f *fakeRunService) StartWithIdentityEntry(_ context.Context, session run.SessionID, user run.UserID, role string, _ time.Duration, _ time.Duration, _ []string, _ []tool.Call, _ entry.Source) (run.Run, error) {
 	f.started = true
 	return run.Run{RunID: "run_1", SessionID: session, UserID: user, RoleID: role}, nil
 }

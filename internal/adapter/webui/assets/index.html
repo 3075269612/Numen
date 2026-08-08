@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Numen</title>
+  <link rel="stylesheet" href="/assets/app.css?v=4">
+</head>
+<body>
+  <main id="app">
+    <section id="login-view" class="login">
+      <div class="login-card">
+        <h1>Numen</h1>
+        <label for="token">访问令牌</label>
+        <input id="token" type="password" autocomplete="current-password">
+        <button id="login-btn" type="button">登录</button>
+        <p id="login-error" class="error"></p>
+      </div>
+    </section>
+
+    <section id="workspace-view" class="workspace hidden">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <span id="user-label"></span>
+          <button id="logout-btn" type="button" class="icon-btn" title="退出">退出</button>
+        </div>
+        <h2>会话</h2>
+        <button id="new-session-btn" type="button" class="full">新会话</button>
+        <ul id="session-list"></ul>
+        <h2>角色</h2>
+        <select id="role-select"></select>
+      </aside>
+
+      <section class="main">
+        <nav class="tabs">
+          <button data-tab="chat" class="tab active">对话</button>
+          <button data-tab="memory" class="tab">记忆</button>
+          <button data-tab="skills" class="tab">技能</button>
+          <button data-tab="approvals" class="tab">审批</button>
+          <button data-tab="trace" class="tab">Trace</button>
+          <button data-tab="ops" id="ops-tab" class="tab ops-tab hidden">运维</button>
+        </nav>
+
+        <section id="panel-chat" class="panel active">
+          <div class="chat-layout">
+            <div id="messages" class="messages"></div>
+            <div id="event-list" class="event-list"></div>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input id="message" type="text" autocomplete="off">
+            <button type="submit">发送</button>
+          </form>
+        </section>
+
+        <section id="panel-memory" class="panel hidden">
+          <div class="toolbar">
+            <input id="memory-query" placeholder="搜索记忆">
+            <button id="memory-search-btn" type="button">搜索</button>
+          </div>
+          <div id="memory-list" class="result-list"></div>
+        </section>
+
+        <section id="panel-skills" class="panel hidden">
+          <div id="skill-list" class="result-list"></div>
+          <pre id="skill-detail" class="detail"></pre>
+        </section>
+
+        <section id="panel-approvals" class="panel hidden">
+          <div class="toolbar">
+            <select id="approval-status">
+              <option value="pending">pending</option>
+              <option value="">全部</option>
+            </select>
+            <button id="approval-refresh-btn" type="button">刷新</button>
+          </div>
+          <div id="approval-list" class="result-list"></div>
+        </section>
+
+        <section id="panel-trace" class="panel hidden">
+          <div class="toolbar">
+            <button id="trace-session-btn" type="button">当前会话</button>
+          </div>
+          <pre id="trace-list" class="detail"></pre>
+        </section>
+
+        <section id="panel-ops" class="panel hidden">
+          <div class="toolbar">
+            <button id="ops-reports-btn" type="button">评测报告</button>
+            <button id="ops-executions-btn" type="button">工具执行</button>
+            <button id="ops-governance-btn" type="button">治理配置</button>
+          </div>
+          <pre id="ops-output" class="detail"></pre>
+        </section>
+      </section>
+    </section>
+  </main>
+  <script src="/assets/app.js?v=4"></script>
+</body>
+</html>

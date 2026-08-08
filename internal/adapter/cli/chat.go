@@ -6,6 +6,7 @@ import (
 
 	"numen/internal/core/agent"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/entry"
 )
 
 // Chat runs one plain-chat agent turn through the shared runtime.
@@ -23,6 +24,7 @@ func (a *App) ChatWithRole(ctx context.Context, session, user, role, message, in
 		SessionID:    session,
 		UserID:       user,
 		RoleID:       role,
+		Entry:        entry.SourceCLI,
 		Content:      message,
 		Instructions: instructions,
 		Attachments:  attachments,

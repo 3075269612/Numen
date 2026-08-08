@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1",
+  "generatedAt": "2026-08-07T00:00:00+08:00",
+  "snapshot": {
+    "agentVersion": "dev",
+    "model": "openai",
+    "tools": [],
+    "keyConfig": {},
+    "recorded": false
+  },
+  "execution": {
+    "driver": "http",
+    "mode": "sequential",
+    "concurrency": 1,
+    "baseURL": "http://127.0.0.1:8787"
+  },
+  "summary": {
+    "e2eSuccessRate": {"value": 1, "samples": 1}
+  },
+  "layerMatrix": {
+    "layers": [
+      {"layer": "Execution", "coveredCases": 1, "uncoveredCases": 0, "passRate": 1},
+      {"layer": "Tooling", "coveredCases": 0, "uncoveredCases": 1},
+      {"layer": "Context", "coveredCases": 0, "uncoveredCases": 1},
+      {"layer": "Lifecycle", "coveredCases": 0, "uncoveredCases": 1},
+      {"layer": "Observability", "coveredCases": 0, "uncoveredCases": 1},
+      {"layer": "Verification", "coveredCases": 0, "uncoveredCases": 1},
+      {"layer": "Governance", "coveredCases": 0, "uncoveredCases": 1}
+    ]
+  },
+  "cases": [
+    {
+      "caseId": "basic_chat",
+      "runId": "run_eval_1",
+      "sessionId": "eval-basic_chat-main",
+      "ok": true,
+      "calledTools": [],
+      "tokens": 0,
+      "layers": ["Execution"]
+    }
+  ]
+}

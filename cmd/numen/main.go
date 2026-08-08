@@ -634,6 +634,8 @@ func serveCmd(args []string) error {
 	semanticConfig := fs.String("semantic-config", "", "semantic service config file")
 	reviewConfig := fs.String("review-config", "", "review config file")
 	mcpConfig := fs.String("mcp-config", "", "mcp config json")
+	webuiConfig := fs.String("webui-config", "", "webui token config json")
+	reportsDir := fs.String("reports-dir", "reports", "evaluation reports directory")
 	maxRead := fs.Int64("max-read-bytes", sandbox.DefaultMaxBytes, "max read bytes")
 	maxWrite := fs.Int64("max-write-bytes", sandbox.DefaultMaxBytes, "max write bytes")
 	maxAttachment := fs.Int64("max-attachment-bytes", sandbox.DefaultMaxBytes, "max attachment bytes")
@@ -663,6 +665,8 @@ func serveCmd(args []string) error {
 	cfg.ModelConfigPath = *modelConfig
 	cfg.SemanticConfigPath = *semanticConfig
 	cfg.ReviewConfigPath = *reviewConfig
+	cfg.WebUIConfigPath = *webuiConfig
+	cfg.ReportsDir = *reportsDir
 	if err := applyMcpConfig(&cfg, *mcpConfig); err != nil {
 		return err
 	}
@@ -710,6 +714,11 @@ func serveCmd(args []string) error {
 		Personas:        a.personas,
 		Runtime:         a.runtime,
 		ReviewScheduler: a.scheduler,
+		WebUI:           a.webuiTokens,
+		IMBindings:      a.imBindings,
+		IMMessages:      a.imMessages,
+		ReportsDir:      a.reportsDir,
+		Governance:      a.governance,
 	})
 	fmt.Printf("numen serving on %s (store=%s, baseDir=%s)\n", *addr, a.stores.Mode, policy.BaseDir)
 	return srv.ListenAndServe()

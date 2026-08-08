@@ -31,6 +31,10 @@ func (s *ExecutionStore) Record(r tool.ToolExecutionRecord) error {
 	return appendLine(filepath.Join(s.root, "executions", r.RunID+".jsonl"), r)
 }
 
+func (s *ExecutionStore) ListAll(query ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	return s.scan(func(tool.ToolExecutionRecord) bool { return true }, query)
+}
+
 func (s *ExecutionStore) FindByRun(runID string, query ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

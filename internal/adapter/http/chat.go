@@ -56,6 +56,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		SessionID:    body.SessionID,
 		UserID:       body.UserID,
 		RoleID:       body.RoleID,
+		Entry:        requestEntry(r),
 		Content:      body.Content,
 		Instructions: body.Instructions,
 		EnabledTools: body.EnableTools,

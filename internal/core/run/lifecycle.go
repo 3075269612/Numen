@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"numen/internal/core/approval"
+	"numen/internal/core/entry"
 	"numen/internal/core/tool"
 )
 
@@ -49,6 +50,15 @@ func (s *Service) StartWithEnablement(ctx context.Context, session SessionID, us
 
 // StartWithIdentity creates a run with the full user/session/role identity.
 func (s *Service) StartWithIdentity(ctx context.Context, session SessionID, user UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call) (Run, error) {
+	return s.startWithIdentity(ctx, session, user, role, runTimeout, toolTimeout, enabledTools, calls, "")
+}
+
+// StartWithIdentityEntry creates a run with the full identity and entry source.
+func (s *Service) StartWithIdentityEntry(ctx context.Context, session SessionID, user UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call, src entry.Source) (Run, error) {
+	return s.startWithIdentity(ctx, session, user, role, runTimeout, toolTimeout, enabledTools, calls, src)
+}
+
+func (s *Service) startWithIdentity(ctx context.Context, session SessionID, user UserID, role string, runTimeout, toolTimeout time.Duration, enabledTools []string, calls []tool.Call, src entry.Source) (Run, error) {
 	if session == "" || user == "" {
 		return Run{}, fmt.Errorf("sessionId and userId required")
 	}
@@ -69,6 +79,7 @@ func (s *Service) StartWithIdentity(ctx context.Context, session SessionID, user
 		SessionID:   session,
 		UserID:      user,
 		RoleID:      role,
+		Entry:       src,
 		Status:      StatusPending,
 		Timeout:     Duration(rt),
 		ToolTimeout: Duration(tt),
@@ -148,6 +159,7 @@ func (s *Service) execute(ctx context.Context, r Run, rt, tt time.Duration, enab
 		SessionID:    string(r.SessionID),
 		UserID:       string(r.UserID),
 		RoleID:       string(r.RoleID),
+		Entry:        r.Entry,
 		ToolTimeout:  tt,
 		EnabledTools: enabledTools,
 		Calls:        r.ToolCalls,
@@ -301,6 +313,7 @@ func (s *Service) trace(r Run, eventType EventType, payload map[string]any) erro
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
 		RoleID:    string(r.RoleID),
+		Entry:     r.Entry,
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	corectx "numen/internal/core/context"
+	"numen/internal/core/entry"
 	"numen/internal/core/memory"
 	"numen/internal/core/persona"
 	"numen/internal/core/run"
@@ -243,7 +244,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				for i := range calls {
 					calls[i].Status = tool.CallUnfinished
 				}
-				if err := l.recordUnfinishedExecutions(string(r.RunID), string(r.SessionID), string(r.UserID), string(r.RoleID), calls); err != nil {
+				if err := l.recordUnfinishedExecutions(string(r.RunID), string(r.SessionID), string(r.UserID), string(r.RoleID), input.Entry, calls); err != nil {
 					return l.fail(ctx, input, r, err)
 				}
 				r.ToolCalls = append(r.ToolCalls, calls...)
@@ -257,6 +258,7 @@ func (l *ConversationLoop) Run(ctx context.Context, r *run.Run, signal *Interrup
 				SessionID:    string(r.SessionID),
 				UserID:       string(r.UserID),
 				RoleID:       string(r.RoleID),
+				Entry:        input.Entry,
 				ToolTimeout:  r.ToolTimeout.Std(),
 				EnabledTools: input.EnabledTools,
 				Calls:        calls,
@@ -470,7 +472,7 @@ func (l *ConversationLoop) runDuration(r *run.Run) time.Duration {
 	return l.now().Sub(r.StartedAt)
 }
 
-func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID, roleID string, calls []tool.Call) error {
+func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID, roleID string, src entry.Source, calls []tool.Call) error {
 	if l.Executions == nil {
 		return nil
 	}
@@ -481,6 +483,7 @@ func (l *ConversationLoop) recordUnfinishedExecutions(runID, sessionID, userID, 
 			SessionID: sessionID,
 			UserID:    userID,
 			RoleID:    roleID,
+			Entry:     src,
 			CallID:    c.CallID,
 			ToolName:  c.ToolName,
 			Status:    tool.ResultUnfinished,
@@ -523,6 +526,7 @@ func (l *ConversationLoop) recordTrace(r *run.Run, eventType run.EventType, payl
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
 		RoleID:    string(r.RoleID),
+		Entry:     r.Entry,
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,
@@ -607,6 +611,8 @@ func traceAction(eventType run.EventType) string {
 		return "persona_denied"
 	case run.EventPersonaResolved:
 		return "persona_resolved"
+	case run.EventIMConversationChanged:
+		return "im_conversation_changed"
 	default:
 		return string(eventType)
 	}

@@ -2,6 +2,8 @@ package run
 
 import "time"
 
+import "numen/internal/core/entry"
+
 // EventType is the stable typed trace event taxonomy.
 type EventType string
 
@@ -43,6 +45,7 @@ const (
 	EventPersonaChanged            EventType = "PERSONA_CHANGED"
 	EventPersonaDenied             EventType = "PERSONA_DENIED"
 	EventPersonaResolved           EventType = "PERSONA_RESOLVED"
+	EventIMConversationChanged     EventType = "IM_CONVERSATION_CHANGED"
 )
 
 // Memory trace action names for semantic recall, dedupe, and fallback.
@@ -79,6 +82,7 @@ type Trace struct {
 	SessionID string         `json:"sessionId"`
 	UserID    string         `json:"userId"`
 	RoleID    string         `json:"roleId,omitempty"`
+	Entry     entry.Source   `json:"entry,omitempty"`
 	Step      int            `json:"step"`
 	EventType EventType      `json:"eventType"`
 	Payload   map[string]any `json:"payload,omitempty"`
