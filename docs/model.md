@@ -26,8 +26,8 @@ numen serve --addr 127.0.0.1:8787 --model openai --model-config model.json.examp
 
 `apiKeyEnv` 优先于 `apiKey`；两者都为空时允许匿名请求（本地 Ollama 等场景）。
 视觉模型使用同构 OpenAI-compatible 配置，例如 `vision.json.example`（通过
-`VISION_API_KEY` 环境变量注入密钥）；图片附件通过 CLI `--attach` 或 REST multipart
-在当轮随请求发送。
+`VISION_API_KEY` 环境变量注入密钥）；本地调试时复制为 `vision.json`。图片附件通过
+CLI `--attach` 或 REST multipart 在当轮随请求发送。
 
 模型调用失败或超时以结构化 failed 终态结束，不自动重试，也不会破坏会话历史。
 每次模型调用的 token、首字延迟与总延迟会进入 run 结果与 SSE done 事件。

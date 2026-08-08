@@ -4,7 +4,6 @@ Numen 的详细使用说明按主题拆分到独立页面，主 README 只保留
 
 | 主题 | 文档 |
 |------|------|
-| SDD 与 Spec Kit | [development.md](development.md) |
 | ETCLOVG 七层架构 | [architecture.md](architecture.md) |
 | 快速开始 | [quickstart.md](quickstart.md) |
 | CLI | [cli.md](cli.md) |
@@ -15,7 +14,7 @@ Numen 的详细使用说明按主题拆分到独立页面，主 README 只保留
 | 存储与上下文 | [storage-context.md](storage-context.md) |
 | 可观测、评测与技能生命周期 | [observability-eval.md](observability-eval.md) |
 | Docker 部署 | [docker.md](docker.md) |
-| 仓库内 Spec 工件 | [../specs/README.md](../specs/README.md) |
+| SDD / Spec Kit 工件 | [../specs/README.md](../specs/README.md) |
 
 ## 外部参考
 
