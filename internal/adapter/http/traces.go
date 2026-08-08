@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"numen/internal/core/governance"
 	"numen/internal/core/run"
 )
 
@@ -35,8 +36,14 @@ func (s *Server) handleSessionTraces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "SESSION_INVALID", "sessionId required")
 		return
 	}
-	id, ok := s.requireQueryIdentity(w, r)
-	if !ok {
+	q := r.URL.Query()
+	id := governance.Identity{
+		UserID:    q.Get("userId"),
+		SessionID: sessionID,
+		RoleID:    q.Get("roleId"),
+	}
+	if err := id.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "denied", "IDENTITY_BOUNDARY", err.Error())
 		return
 	}
 	if !s.ownsSession(w, r, id, sessionID) {

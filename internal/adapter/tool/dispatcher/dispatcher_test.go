@@ -365,6 +365,9 @@ type failingExecutionStore struct{}
 func (failingExecutionStore) Record(tool.ToolExecutionRecord) error {
 	return fmt.Errorf("execution record write failed")
 }
+func (failingExecutionStore) ListAll(...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	return nil, nil
+}
 func (failingExecutionStore) FindByRun(string, ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
 	return nil, nil
 }

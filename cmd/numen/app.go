@@ -13,6 +13,7 @@ import (
 	artifactfile "numen/internal/adapter/artifact/file"
 	artifactmemory "numen/internal/adapter/artifact/memory"
 	defaultcompress "numen/internal/adapter/compression/default"
+	imlocal "numen/internal/adapter/im/local"
 	adaptermcp "numen/internal/adapter/mcp"
 	stdio "numen/internal/adapter/mcp/stdio"
 	dedupeadapter "numen/internal/adapter/memory/dedupe"
@@ -42,10 +43,12 @@ import (
 	memorytool "numen/internal/adapter/tool/memory"
 	skillstool "numen/internal/adapter/tool/skills"
 	webtool "numen/internal/adapter/tool/web"
+	adapterwebui "numen/internal/adapter/webui"
 	"numen/internal/core/agent"
 	"numen/internal/core/artifact"
 	corectx "numen/internal/core/context"
 	"numen/internal/core/governance"
+	coreim "numen/internal/core/im"
 	coremcp "numen/internal/core/mcp"
 	"numen/internal/core/memory"
 	"numen/internal/core/permission"
@@ -54,6 +57,7 @@ import (
 	"numen/internal/core/sandbox"
 	"numen/internal/core/skill"
 	"numen/internal/core/tool"
+	corewebui "numen/internal/core/webui"
 )
 
 type appConfig struct {
@@ -74,6 +78,8 @@ type appConfig struct {
 	ModelConfigPath    string
 	SemanticConfigPath string
 	McpServers         []coremcp.ServerConfig
+	WebUIConfigPath    string
+	ReportsDir         string
 }
 
 type app struct {
@@ -100,6 +106,11 @@ type app struct {
 	applier       skill.ExperienceApplier
 	personas      *persona.Service
 	mcpClosers    []io.Closer
+	webuiTokens   corewebui.TokenStore
+	imBindings    coreim.BindingStore
+	imMessages    coreim.MessageStore
+	governance    governance.GovernanceConfig
+	reportsDir    string
 	version       string
 	model         string
 }
@@ -123,6 +134,7 @@ func defaultAppConfig(mode, dataDir string, policy sandbox.Policy, dbURLs ...str
 		ReviewEnabled:  true,
 		Version:        version,
 		Model:          modelName,
+		ReportsDir:     "reports",
 	}
 }
 
@@ -427,6 +439,19 @@ func buildApp(cfg appConfig) (*app, error) {
 			scheduler.OnRunFinished(r)
 		},
 	}
+	webuiTokens, err := adapterwebui.Load(cfg.WebUIConfigPath)
+	if err != nil {
+		return nil, err
+	}
+	imDataDir := ""
+	if cfg.StoreMode == "file" {
+		imDataDir = cfg.DataDir
+	}
+	imStore := imlocal.New(imDataDir)
+	reportsDir := cfg.ReportsDir
+	if reportsDir == "" {
+		reportsDir = "reports"
+	}
 	return &app{
 		svc:           svc,
 		stores:        st,
@@ -453,6 +478,11 @@ func buildApp(cfg appConfig) (*app, error) {
 		applier:       applier,
 		personas:      personaService,
 		mcpClosers:    mcpClosers,
+		webuiTokens:   webuiTokens,
+		imBindings:    imStore,
+		imMessages:    imStore,
+		governance:    cfg.Governance,
+		reportsDir:    reportsDir,
 	}, nil
 }
 

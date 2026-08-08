@@ -3,6 +3,8 @@ package tool
 import (
 	"context"
 	"time"
+
+	"numen/internal/core/entry"
 )
 
 // ErrorKind is the stable error taxonomy shared by CLI and HTTP.
@@ -100,6 +102,7 @@ type Request struct {
 	SessionID    string
 	UserID       string
 	RoleID       string
+	Entry        entry.Source
 	ToolTimeout  time.Duration
 	EnabledTools []string
 	Calls        []Call

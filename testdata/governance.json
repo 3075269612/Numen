@@ -3,6 +3,7 @@
   "approvalEnabled": false,
   "approvalTimeout": "5m",
   "approvers": ["admin"],
+  "operatorUsers": ["admin"],
   "perUserRisk": {},
   "perSessionRisk": {},
   "perRunRisk": {},

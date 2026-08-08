@@ -1,6 +1,10 @@
 package tool
 
-import "time"
+import (
+	"time"
+
+	"numen/internal/core/entry"
+)
 
 // ToolExecutionRecord is the persisted per-call execution record.
 type ToolExecutionRecord struct {
@@ -9,6 +13,7 @@ type ToolExecutionRecord struct {
 	SessionID           string         `json:"sessionId"`
 	UserID              string         `json:"userId"`
 	RoleID              string         `json:"roleId,omitempty"`
+	Entry               entry.Source   `json:"entry,omitempty"`
 	CallID              string         `json:"callId"`
 	ToolName            string         `json:"toolName"`
 	Status              ResultStatus   `json:"status"`
@@ -26,6 +31,7 @@ type ToolExecutionRecord struct {
 // ToolExecutionStore persists and queries tool execution records.
 type ToolExecutionStore interface {
 	Record(ToolExecutionRecord) error
+	ListAll(query ...ToolQuery) ([]ToolExecutionRecord, error)
 	FindByRun(runID string, query ...ToolQuery) ([]ToolExecutionRecord, error)
 	FindBySession(sessionID string, query ...ToolQuery) ([]ToolExecutionRecord, error)
 	FindByTool(toolName string, query ...ToolQuery) ([]ToolExecutionRecord, error)

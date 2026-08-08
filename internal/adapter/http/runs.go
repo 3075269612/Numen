@@ -89,7 +89,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	started, err := s.App.Runs.StartWithIdentity(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), body.RoleID, rt, tt, body.EnableTools, body.Tools)
+	started, err := s.App.Runs.StartWithIdentityEntry(r.Context(), run.SessionID(body.SessionID), run.UserID(body.UserID), body.RoleID, rt, tt, body.EnableTools, body.Tools, requestEntry(r))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", "START_FAILED", err.Error(), "", body.SessionID)
 		return

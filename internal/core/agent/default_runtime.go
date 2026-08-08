@@ -72,6 +72,7 @@ func (rt *DefaultRuntime) Resume(ctx context.Context, originalID run.ID, instruc
 		SessionID:    string(original.SessionID),
 		UserID:       string(original.UserID),
 		RoleID:       string(original.RoleID),
+		Entry:        original.Entry,
 		Instructions: instructions,
 		Budget:       IterationBudget{MaxModelCalls: original.MaxModelCalls, MaxToolCalls: original.MaxToolCalls},
 	}
@@ -142,6 +143,7 @@ func (rt *DefaultRuntime) start(ctx context.Context, input ChatInput, inheritFro
 		SessionID:     run.SessionID(input.SessionID),
 		UserID:        run.UserID(input.UserID),
 		RoleID:        roleID,
+		Entry:         input.Entry,
 		Status:        run.StatusRunning,
 		Stage:         run.StageStarted,
 		ToolTimeout:   run.Duration(30 * time.Second),
@@ -220,6 +222,7 @@ func (rt *DefaultRuntime) trace(r run.Run, eventType run.EventType, payload map[
 		SessionID: string(r.SessionID),
 		UserID:    string(r.UserID),
 		RoleID:    string(r.RoleID),
+		Entry:     r.Entry,
 		Step:      -1,
 		EventType: eventType,
 		Payload:   payload,

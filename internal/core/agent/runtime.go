@@ -4,6 +4,7 @@ import (
 	"context"
 
 	corectx "numen/internal/core/context"
+	"numen/internal/core/entry"
 	"numen/internal/core/run"
 )
 
@@ -12,6 +13,7 @@ type ChatInput struct {
 	SessionID    string
 	UserID       string
 	RoleID       string
+	Entry        entry.Source
 	Content      string
 	Instructions string
 	EnabledTools []string

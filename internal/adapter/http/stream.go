@@ -9,6 +9,7 @@ import (
 
 	"numen/internal/adapter/sse"
 	"numen/internal/core/agent"
+	"numen/internal/core/entry"
 	"numen/internal/core/governance"
 	"numen/internal/core/run"
 )
@@ -67,6 +68,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		SessionID:    body.SessionID,
 		UserID:       body.UserID,
 		RoleID:       body.RoleID,
+		Entry:        requestEntry(r),
 		Content:      body.Content,
 		Instructions: body.Instructions,
 		EnabledTools: body.EnableTools,
@@ -114,6 +116,13 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
+}
+
+func requestEntry(r *http.Request) entry.Source {
+	if raw := r.Header.Get("X-Numen-Entry"); raw != "" {
+		return entry.NormalizeSource(raw)
+	}
+	return entry.SourceREST
 }
 
 func traceToMap(tr run.Trace) map[string]any {

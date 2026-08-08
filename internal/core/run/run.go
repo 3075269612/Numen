@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"numen/internal/core/entry"
 	"numen/internal/core/tool"
 )
 
@@ -95,6 +96,7 @@ type Run struct {
 	SessionID          SessionID         `json:"sessionId"`
 	UserID             UserID            `json:"userId"`
 	RoleID             string            `json:"roleId,omitempty"`
+	Entry              entry.Source      `json:"entry,omitempty"`
 	Status             Status            `json:"status"`
 	Stage              Stage             `json:"stage,omitempty"`
 	Timeout            Duration          `json:"timeout"`

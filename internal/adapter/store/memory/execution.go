@@ -24,6 +24,12 @@ func (s *ExecutionStore) Record(r tool.ToolExecutionRecord) error {
 	return nil
 }
 
+func (s *ExecutionStore) ListAll(query ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.filter(func(tool.ToolExecutionRecord) bool { return true }, query)
+}
+
 func (s *ExecutionStore) FindByRun(runID string, query ...tool.ToolQuery) ([]tool.ToolExecutionRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

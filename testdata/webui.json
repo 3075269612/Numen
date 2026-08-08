@@ -1,0 +1,16 @@
+{
+  "tokens": {
+    "tok-alice": {
+      "userId": "alice",
+      "operator": false,
+      "defaultSessionId": "s-alice",
+      "defaultRoleId": "default"
+    },
+    "tok-admin": {
+      "userId": "admin",
+      "operator": true,
+      "defaultSessionId": "s-admin",
+      "defaultRoleId": "default"
+    }
+  }
+}

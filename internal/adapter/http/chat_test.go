@@ -8,11 +8,15 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	defaultcompress "numen/internal/adapter/compression/default"
+	imlocal "numen/internal/adapter/im/local"
+	memmemory "numen/internal/adapter/memory/memory"
 	deterministicmodel "numen/internal/adapter/model/deterministic"
 	personamemory "numen/internal/adapter/persona/memory"
 	defaultprompt "numen/internal/adapter/prompt/default"
@@ -20,12 +24,16 @@ import (
 	reviewadapter "numen/internal/adapter/skill/review"
 	"numen/internal/adapter/store/memory"
 	"numen/internal/adapter/tool/dispatcher"
+	skillstool "numen/internal/adapter/tool/skills"
+	webuiadapter "numen/internal/adapter/webui"
 	"numen/internal/core/agent"
 	corectx "numen/internal/core/context"
+	"numen/internal/core/governance"
 	"numen/internal/core/persona"
 	"numen/internal/core/run"
 	"numen/internal/core/sandbox"
 	"numen/internal/core/tool"
+	corewebui "numen/internal/core/webui"
 )
 
 func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
@@ -78,6 +86,25 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		MemoryWriter: nil,
 	}
 	rt := &agent.DefaultRuntime{Loop: loop, Runs: st.Runs, Traces: st.Traces, Sessions: sessions}
+	imStore := imlocal.New("")
+	skills := &skillstool.Manager{
+		Root: t.TempDir(), RegistryPath: filepath.Join(t.TempDir(), "registry.json"), Traces: st.Traces,
+	}
+	memories := memmemory.New()
+	reportsDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(reportsDir, "eval-report.json"), []byte(`{
+		"schemaVersion":"1",
+		"generatedAt":"2026-08-07T00:00:00+08:00",
+		"snapshot":{},
+		"execution":{},
+		"summary":{},
+		"layerMatrix":{"layers":[]},
+		"cases":[]
+	}`), 0o644)
+	webUI := webuiadapter.NewStore(map[string]corewebui.LocalToken{
+		"tok-alice": {UserID: "alice", DefaultSessionID: "s-alice", DefaultRoleID: "default"},
+		"tok-admin": {UserID: "admin", Operator: true, DefaultSessionID: "admin", DefaultRoleID: "default"},
+	})
 	srv := New("127.0.0.1:0", &App{
 		Runtime:    rt,
 		Runs:       run.NewService(st.Runs, st.Traces, st.Approvals, d),
@@ -89,6 +116,13 @@ func newChatTestServer(t *testing.T) (*httptest.Server, *memory.Stores) {
 		Applier:    reviewadapter.New(nil, nil),
 		Mode:       "memory",
 		Personas:   personaService,
+		Skills:     skills,
+		Memories:   memories,
+		WebUI:      webUI,
+		IMBindings: imStore,
+		IMMessages: imStore,
+		ReportsDir: reportsDir,
+		Governance: governance.DefaultConfig(t.TempDir()),
 	})
 	ts := httptest.NewServer(srv.Handler)
 	t.Cleanup(ts.Close)
